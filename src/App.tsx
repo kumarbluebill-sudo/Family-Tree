@@ -840,9 +840,12 @@ export default function App() {
 function Brand({ lang }: { lang: Lang }) {
   return (
     <div className="brand">
-      <LogoMark size={40} />
-      <div>
+      {/* the banyan with VAMSHAVALI written under it */}
+      <span className="brand-stack">
+        <LogoMark size={38} />
         <Wordmark />
+      </span>
+      <div>
         <span>{t(lang, 'appSub')}</span>
       </div>
     </div>

@@ -355,7 +355,7 @@ export async function makeVideo(opts: {
   // which people-only picture holds each person (for the zoomed-in faces)
   const genOf = new Map<string, number>();
   genPeople.forEach((row, r) => row.forEach((q) => genOf.set(q.id, r)));
-  const focusOn = (cam: Cam, ids: string[], f: number) => {
+  const focusOn = (cam: Cam, ids: string[], f: number, t = 0) => {
     if (f <= 0.001) return;
     const toX = (x: number) => W / 2 + (x - cam.x) * cam.z;
     const toY = (y: number) => H / 2 + (y - cam.y) * cam.z;
@@ -401,9 +401,59 @@ export async function makeVideo(opts: {
       const sh = (CARD_H + padTop + padBottom) * k;
       const w = (CARD_W + padX * 2) * sz;
       const h = (CARD_H + padTop + padBottom) * sz;
+      // the medal (photo circle) sits at the top of the card
+      const mx = dx;
+      const my = dy + (46 - CARD_H / 2) * sz;
+      const ring = 58 * sz;
+      // a coloured disc that breathes behind the photo
+      const breathe = 0.5 + 0.5 * Math.sin(t * 3.2 + mx * 0.01);
+      const disc = ctx.createRadialGradient(mx, my, ring * 0.6, mx, my, ring * (1.45 + 0.15 * breathe));
+      disc.addColorStop(0, `rgba(255,200,90,${0.75 * f})`);
+      disc.addColorStop(0.5, `rgba(255,170,90,${0.35 * f})`);
+      disc.addColorStop(1, 'rgba(255,160,90,0)');
+      ctx.fillStyle = disc;
+      ctx.beginPath();
+      ctx.arc(mx, my, ring * 1.6, 0, Math.PI * 2);
+      ctx.fill();
       ctx.globalAlpha = Math.min(1, f * 1.6);
       ctx.drawImage(img, sx, sy, sw, sh, dx - (CARD_W / 2 + padX) * sz, dy - (CARD_H / 2 + padTop) * sz, w, h);
       ctx.globalAlpha = 1;
+      // a glowing ring that draws itself round the photo and keeps turning, with sparks riding on it
+      const spin = t * 1.6 + mx * 0.003;
+      const len = Math.PI * 2 * Math.min(1, f * 1.15);
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.shadowColor = 'rgba(255,214,120,0.95)';
+      ctx.shadowBlur = 18 * sz;
+      let stroke: CanvasGradient | string = `rgba(255,214,110,${f})`;
+      if (typeof ctx.createConicGradient === 'function') {
+        const cg = ctx.createConicGradient(spin, mx, my);
+        cg.addColorStop(0, 'rgba(255,255,255,1)');
+        cg.addColorStop(0.25, 'rgba(255,214,110,1)');
+        cg.addColorStop(0.6, 'rgba(240,120,150,0.9)');
+        cg.addColorStop(1, 'rgba(255,255,255,1)');
+        stroke = cg;
+      }
+      ctx.strokeStyle = stroke;
+      ctx.globalAlpha = f;
+      ctx.lineWidth = 6 * sz;
+      ctx.beginPath();
+      ctx.arc(mx, my, ring, spin, spin + len);
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+      ctx.lineWidth = 2 * sz;
+      ctx.strokeStyle = `rgba(255,246,214,${0.7 * f})`;
+      ctx.beginPath();
+      ctx.arc(mx, my, ring + 12 * sz, -spin * 0.7, -spin * 0.7 + Math.PI * 1.2);
+      ctx.stroke();
+      ctx.fillStyle = '#fffbe8';
+      for (let k = 0; k < 3; k++) {
+        const a = spin * 1.3 + (k * Math.PI * 2) / 3;
+        ctx.beginPath();
+        ctx.arc(mx + Math.cos(a) * ring, my + Math.sin(a) * ring, (4.5 + 1.5 * Math.sin(t * 6 + k)) * sz, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
     }
   };
 
@@ -576,7 +626,7 @@ export async function makeVideo(opts: {
           return;
         }
         drawTree(cam, tsec);
-        if (s.ids && s.focus) focusOn(cam, s.ids, s.focus[0] + (s.focus[1] - s.focus[0]) * ease(p));
+        if (s.ids && s.focus) focusOn(cam, s.ids, s.focus[0] + (s.focus[1] - s.focus[0]) * ease(p), tsec);
         if (s.caption) caption(s.caption, s.kind === 'move' ? Math.min(1, Math.max(0, (p - 0.3) * 2)) : 1, s.badge);
         if (s.kind !== 'end') branding(1);
         if (s.kind === 'end') {

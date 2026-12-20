@@ -55,8 +55,10 @@ input, select { font: inherit; color: inherit; }
 
 /* ---------- brand ---------- */
 .brand { display: flex; align-items: center; gap: 10px; }
+.brand-stack { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.brand-stack .wordmark { font-size: 11px; letter-spacing: 0.2em; padding-left: 0.2em; }
 .brand strong { display: block; font-size: 20px; font-weight: 800; letter-spacing: -0.01em; line-height: 1; }
-.brand span:not(.wordmark) { display: block; font-size: 12.5px; color: var(--ink-soft); line-height: 1.3; margin-top: 4px; }
+.brand span:not(.wordmark):not(.brand-stack) { display: block; font-size: 12.5px; color: var(--ink-soft); line-height: 1.3; margin-top: 4px; }
 .brand .b1 { fill: var(--turmeric); }
 .brand .b2 { fill: var(--leaf); }
 .brand .b3 { fill: var(--kumkum); }
@@ -320,7 +322,7 @@ input, select { font: inherit; color: inherit; }
 /* ---------- phones ---------- */
 @media (max-width: 760px) {
   .bar { flex-wrap: wrap; gap: 10px; padding: 10px 12px; }
-  .brand span:not(.wordmark) { display: none; }
+  .brand span:not(.wordmark):not(.brand-stack) { display: none; }
   /* the two views move to a floating pill at the bottom, where thumbs reach */
   .views {
     position: fixed; left: 50%; bottom: calc(16px + env(safe-area-inset-bottom)); transform: translateX(-50%);
@@ -371,7 +373,16 @@ input, select { font: inherit; color: inherit; }
   .sheet.tree .grass.g2 { animation-duration: 4.3s; animation-delay: -1.5s; }
   .sheet.tree .fall { animation-name: fall; animation-timing-function: linear; animation-iteration-count: infinite; }
   .sheet.tree .spin { transform-box: fill-box; transform-origin: 50% 50%; animation: spin 3s linear infinite; }
+  /* banyan: aerial roots swing a little, the crown breathes, sunlit leaves shimmer, light drifts across */
+  .sheet.tree .root-sway { animation: rootsway 5s ease-in-out infinite alternate; }
+  .sheet.tree .crown { transform-box: view-box; animation: crownbreathe 7s ease-in-out infinite alternate; }
+  .sheet.tree .shimmer { animation: shimmer 3.4s ease-in-out infinite alternate; }
+  .sheet.tree .sweep { animation: sweep 11s cubic-bezier(.45, 0, .55, 1) infinite; }
 }
+@keyframes rootsway { from { transform: rotate(-1.4deg); } to { transform: rotate(1.4deg); } }
+@keyframes crownbreathe { from { transform: translateY(0) scale(1); } to { transform: translateY(-3px) scale(1.004); } }
+@keyframes shimmer { from { opacity: 0.55; } to { opacity: 1; } }
+@keyframes sweep { 0% { transform: translateX(0); opacity: 0; } 15% { opacity: 1; } 70% { opacity: 1; } 85%, 100% { transform: translateX(var(--sweep)); opacity: 0; } }
 .sheet .falling .fall { opacity: 0; }
 @media (prefers-reduced-motion: reduce) { .sheet .falling { display: none; } }
 /* a still frame for the downloaded picture */

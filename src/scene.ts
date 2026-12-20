@@ -48,7 +48,7 @@ export type Scene = {
   /** a leafy cushion behind each family (couple or single), swaying on its own */
   pods: Pod[];
   /** banyan aerial roots (vizhuthu) hanging from the crown; pillars reach the ground */
-  props: { d: string; w: number; pillar: boolean; x: number }[];
+  props: { d: string; w: number; pillar: boolean; x: number; y0: number }[];
   /** the big limbs spreading from the trunk under the crown */
   limbs: Branch[];
   /** a hazy far layer of leaves behind the crown, for depth */
@@ -260,10 +260,16 @@ export function buildScene(layout: Layout, style: TreeStyle): Scene {
     crownBack.push({ cx: x, cy: y, r: base * (0.75 + r0() * 0.45), fill: '' });
     n++;
   }
-  // middle shade: the upper three quarters, a little smaller and lifted
+  // natural colour: every leaf mass gets its own green, darker low and inside, lighter on top
+  const darks = ['#173f26', '#1d4f2e', '#24603a', '#1f5a40', '#2c6b33', '#2a5a2a'];
+  for (const b of crownBack) b.fill = darks[Math.floor(r0() * darks.length)];
+  // middle shade: the upper three quarters, a little smaller and lifted, each a shaded ball
   for (const b of crownBack) {
     const depth = (b.cy - crownTop) / crownH;
-    if (depth < 0.82) canopy.push({ cx: b.cx - b.r * 0.06, cy: b.cy - b.r * 0.12, r: b.r * 0.84, fill: '' });
+    const pick = r0();
+    // lv0 sunny yellow-green, lv1 fresh green, lv2 deep green, lv3 blue-green, lv4 olive
+    const tone = depth < 0.3 ? (pick < 0.45 ? 0 : pick < 0.8 ? 1 : 4) : depth < 0.6 ? (pick < 0.15 ? 0 : pick < 0.55 ? 1 : pick < 0.8 ? 3 : 2) : pick < 0.5 ? 2 : pick < 0.8 ? 3 : 1;
+    if (depth < 0.82) canopy.push({ cx: b.cx - b.r * 0.06, cy: b.cy - b.r * 0.12, r: b.r * 0.84, fill: `url(#lv${tone})` });
     if (depth < 0.45 && b.r > base * 0.85) crownLight.push({ cx: b.cx - b.r * 0.18, cy: b.cy - b.r * 0.26, r: b.r * 0.46, fill: '' });
   }
   for (let i = 0; i <= nTop; i += 2) {
@@ -292,7 +298,7 @@ export function buildScene(layout: Layout, style: TreeStyle): Scene {
   }
 
   // aerial roots: thin ones hang part of the way, thicker pillar roots reach the grass
-  const props: { d: string; w: number; pillar: boolean; x: number }[] = [];
+  const props: { d: string; w: number; pillar: boolean; x: number; y0: number }[] = [];
   const nRoots = Math.max(12, Math.round(crownW / 52));
   for (let i = 0; i < nRoots; i++) {
     const x = cx - crown.rx * 0.9 + (crownW * 0.9 * (i + r0() * 0.6)) / nRoots;
@@ -306,6 +312,7 @@ export function buildScene(layout: Layout, style: TreeStyle): Scene {
       w: pillar ? 9 + r0() * 6 : 2 + r0() * 2.2,
       pillar,
       x,
+      y0: yTop,
     });
   }
 

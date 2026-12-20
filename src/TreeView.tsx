@@ -167,24 +167,31 @@ function TreeBody({ scene }: { scene: Scene }) {
             <stop offset="1" stopColor={lo} />
           </radialGradient>
         ))}
-        {scene.crown &&
-          [
-            ['#3f8a4a', '#1f5532'],
-            ['#5fae5c', '#2f7a40'],
-          ].map(([a, b], i) => (
-            <linearGradient
-              key={'cg' + i}
-              id={'cg' + i}
-              gradientUnits="userSpaceOnUse"
-              x1={scene.crown!.cx - scene.crown!.rx}
-              y1={scene.crown!.cy - scene.crown!.ry}
-              x2={scene.crown!.cx + scene.crown!.rx * 0.4}
-              y2={scene.crown!.cy + scene.crown!.ry}
-            >
-              <stop offset="0" stopColor={a} />
-              <stop offset="1" stopColor={b} />
-            </linearGradient>
-          ))}
+        {[
+          ['#d4ec9c', '#8cc25a', '#4d8a34'],
+          ['#b6e08e', '#62a955', '#2c6b38'],
+          ['#92ca7c', '#3f8a4a', '#1c5230'],
+          ['#a8d6a0', '#549c66', '#265f42'],
+          ['#d2dc8a', '#8fae4b', '#4d6b2a'],
+        ].map(([hi, mid, lo], i) => (
+          <radialGradient key={'lv' + i} id={'lv' + i} cx="0.4" cy="0.36" r="0.68" fx="0.32" fy="0.26">
+            <stop offset="0" stopColor={hi} />
+            <stop offset="0.55" stopColor={mid} />
+            <stop offset="1" stopColor={lo} />
+          </radialGradient>
+        ))}
+        {scene.crown && (
+          <clipPath id="crownclip">
+            {scene.crownBack.map((b, i) => (
+              <circle key={i} cx={b.cx} cy={b.cy} r={b.r} />
+            ))}
+          </clipPath>
+        )}
+        <linearGradient id="sweep" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0" stopColor="#fff8d8" stopOpacity="0" />
+          <stop offset="0.5" stopColor="#fff8d8" stopOpacity="0.32" />
+          <stop offset="1" stopColor="#fff8d8" stopOpacity="0" />
+        </linearGradient>
         {/* soft sunlit patches on top of the leaves */}
         <radialGradient id="cg2" cx="0.45" cy="0.42" r="0.55">
           <stop offset="0" stopColor="#c9ea9c" stopOpacity="0.95" />
@@ -198,7 +205,7 @@ function TreeBody({ scene }: { scene: Scene }) {
       ))}
       {/* aerial roots (vizhuthu) hang from the crown; the thick ones reach the grass */}
       {scene.props.map((r, i) => (
-        <g key={'pr' + i}>
+        <g key={'pr' + i} className={r.pillar ? undefined : 'root-sway'} style={r.pillar ? undefined : { transformOrigin: `${r.x}px ${r.y0}px`, animationDelay: `${-(i % 6) * 0.8}s`, animationDuration: `${4.5 + (i % 4) * 0.9}s` }}>
           <path d={r.d} fill="none" stroke={r.pillar ? '#5f3b1e' : '#7a5030'} strokeWidth={r.w} strokeLinecap="round" opacity={r.pillar ? 1 : 0.85} />
           {r.pillar && <path d={r.d} fill="none" stroke="#9a6a3c" strokeWidth={r.w * 0.3} strokeLinecap="round" opacity={0.6} transform={`translate(${-r.w * 0.2},0)`} />}
         </g>
@@ -214,19 +221,34 @@ function TreeBody({ scene }: { scene: Scene }) {
       ))}
       {/* the banyan crown: dark silhouette, middle shade, sunlit tops */}
       {scene.crown && (
-        <g className="crown">
+        <g className="crown" style={{ transformOrigin: `${scene.crown.cx}px ${scene.crown.cy + scene.crown.ry}px` }}>
           {scene.crownBack.map((b, i) => (
             <circle key={'cs' + i} cx={b.cx + 6} cy={b.cy + 14} r={b.r} fill="#1d4a2a" opacity={0.35} />
           ))}
           {scene.crownBack.map((b, i) => (
-            <circle key={'cb' + i} cx={b.cx} cy={b.cy} r={b.r} fill="url(#cg0)" />
+            <circle key={'cb' + i} cx={b.cx} cy={b.cy} r={b.r} fill={b.fill} />
           ))}
           {scene.canopy.map((b, i) => (
-            <circle key={'cm' + i} cx={b.cx} cy={b.cy} r={b.r} fill="url(#cg1)" />
+            <circle key={'cm' + i} cx={b.cx} cy={b.cy} r={b.r} fill={b.fill} />
           ))}
-          {scene.crownLight.map((b, i) => (
-            <circle key={'cl' + i} cx={b.cx} cy={b.cy} r={b.r * 1.25} fill="url(#cg2)" />
-          ))}
+          <g className="crown-lit">
+            {scene.crownLight.map((b, i) => (
+              <circle key={'cl' + i} className={i % 3 === 0 ? 'shimmer' : undefined} style={i % 3 === 0 ? { animationDelay: `${-(i % 7) * 0.9}s` } : undefined} cx={b.cx} cy={b.cy} r={b.r * 1.25} fill="url(#cg2)" />
+            ))}
+          </g>
+          {/* sunlight slowly drifting across the leaves */}
+          <g clipPath="url(#crownclip)">
+            <rect
+              className="sweep"
+              x={scene.crown.cx - scene.crown.rx * 1.6}
+              y={scene.crown.cy - scene.crown.ry * 1.4}
+              width={scene.crown.rx * 0.9}
+              height={scene.crown.ry * 2.8}
+              fill="url(#sweep)"
+              transform={`rotate(18 ${scene.crown.cx} ${scene.crown.cy})`}
+              style={{ ['--sweep' as string]: `${scene.crown.rx * 3.2}px` }}
+            />
+          </g>
         </g>
       )}
       {scene.branches.map((b, i) =>
