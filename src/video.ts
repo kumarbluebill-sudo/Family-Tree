@@ -89,7 +89,8 @@ export async function makeVideo(opts: {
   scale: number;
   scene: Scene;
   text: VideoText;
-  music: boolean;
+  /** built-in tune, the person's own song (file bytes), or silence */
+  music: { kind: 'built' } | { kind: 'song'; data: ArrayBuffer } | { kind: 'none' };
   fontFamily: string;
   /** one family only, or every family in turn */
   only?: string;
@@ -160,6 +161,15 @@ export async function makeVideo(opts: {
         color: ['#7cb85d', '#a6cf7a', '#e0b14a', '#91c46c'][i % 4],
       }))
     : [];
+  const motes = Array.from({ length: 16 }).map((_, i) => ({
+    x: (i * 263) % W,
+    y: (i * 587) % H,
+    r: 10 + (i % 5) * 7,
+    vx: 8 + (i % 3) * 6,
+    vy: 12 + (i % 4) * 5,
+    d: 0.15 + (i % 3) * 0.1,
+    f: 0.8 + (i % 5) * 0.3,
+  }));
   const leafPath = (x: number, y: number, rot: number, s: number, color: string, a: number) => {
     ctx.save();
     ctx.globalAlpha = a;
@@ -188,13 +198,22 @@ export async function makeVideo(opts: {
       ctx.fillStyle = '#fafaf5';
       ctx.fillRect(0, 0, W, H);
     }
-    ctx.setTransform(cam.z, 0, 0, cam.z, W / 2 - cam.x * cam.z, H / 2 - cam.y * cam.z);
+    const setCam = (depth: number) => {
+      // depth < 1 moves slower (far away), > 1 faster (close): the camera feels like it moves through space
+      const cx = SW / 2 + (cam.x - SW / 2) * depth;
+      const cy = SH / 2 + (cam.y - SH / 2) * depth;
+      const z = cam.z * (1 + Math.max(0, depth - 1) * 0.35);
+      ctx.setTransform(z, 0, 0, z, W / 2 - cx * z, H / 2 - cy * z);
+    };
+    setCam(1);
     if (!animated) {
       ctx.drawImage(layers.all, 0, 0, SW, SH);
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       return;
     }
-    ctx.drawImage(layers.back!, 0, 0, SW, SH);
+    setCam(0.82);
+    // the sky is drawn a little larger so its edges never show while it drifts
+    ctx.drawImage(layers.back!, -SW * 0.08, -SH * 0.08, SW * 1.16, SH * 1.16);
     // the sun breathes
     const sx = SW - 130;
     const sy = 118;
@@ -221,6 +240,7 @@ export async function makeVideo(opts: {
       ctx.quadraticCurveTo(bx + 6 * b.s, by - 6 * b.s, bx + 13 * b.s, by - flap);
       ctx.stroke();
     }
+    setCam(1);
     // the tree sways from its roots
     const ang = Math.sin((t / 7) * Math.PI * 2) * 0.0045;
     ctx.save();
@@ -229,13 +249,34 @@ export async function makeVideo(opts: {
     ctx.translate(-pivot.x, -pivot.y);
     ctx.drawImage(layers.body!, 0, 0, SW, SH);
     ctx.restore();
+    setCam(1.12);
     ctx.drawImage(layers.front!, 0, 0, SW, SH);
+    // carry the grass on past the bottom of the picture
+    ctx.fillStyle = '#4d8a3a';
+    ctx.fillRect(-SW, SH - 2, SW * 3, SH);
+    ctx.fillRect(-SW, groundY + 120, SW, SH);
+    ctx.fillRect(SW, groundY + 120, SW, SH);
+    setCam(1);
     // leaves drift down
     const fall = groundY - (crown ? crown.cy : 0) + 40;
     for (const f of fallers) {
       const p = (((t + f.delay) % f.dur) + f.dur) % f.dur / f.dur;
       const a = p < 0.08 ? p / 0.08 : p > 0.9 ? (1 - p) / 0.1 : 1;
       leafPath(f.x + Math.sin(p * Math.PI * 4) * 30, f.y + p * fall, p * Math.PI * 6, 1.3, f.color, a);
+    }
+    // soft floating light in the foreground, like sun through leaves
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    for (const m of motes) {
+      const x = (((m.x + t * m.vx - (cam.x - SW / 2) * cam.z * m.d) % (W + 200)) + W + 200) % (W + 200) - 100;
+      const y = (((m.y - t * m.vy - (cam.y - SH / 2) * cam.z * m.d) % (H + 200)) + H + 200) % (H + 200) - 100;
+      const tw = 0.5 + 0.5 * Math.sin(t * m.f + m.x);
+      const g2 = ctx.createRadialGradient(x, y, 0, x, y, m.r);
+      g2.addColorStop(0, `rgba(255,246,214,${0.5 * tw})`);
+      g2.addColorStop(1, 'rgba(255,246,214,0)');
+      ctx.fillStyle = g2;
+      ctx.beginPath();
+      ctx.arc(x, y, m.r, 0, Math.PI * 2);
+      ctx.fill();
     }
     ctx.setTransform(1, 0, 0, 1, 0, 0);
   };
@@ -370,14 +411,31 @@ export async function makeVideo(opts: {
   if (!mime) throw new Error('This browser cannot record video');
   const stream = canvas.captureStream(FPS);
   let audioCtx: AudioContext | null = null;
-  if (music) {
+  if (music.kind !== 'none') {
     try {
       audioCtx = new AudioContext();
       const dest = audioCtx.createMediaStreamDestination();
-      startMusic(audioCtx, dest, total);
+      if (music.kind === 'song') {
+        // the person's own song: fades in, loops if short, fades out at the end
+        const buf = await audioCtx.decodeAudioData(music.data.slice(0));
+        const src = audioCtx.createBufferSource();
+        src.buffer = buf;
+        src.loop = buf.duration < total;
+        const g = audioCtx.createGain();
+        const t0 = audioCtx.currentTime;
+        g.gain.setValueAtTime(0.0001, t0);
+        g.gain.exponentialRampToValueAtTime(0.9, t0 + 1.2);
+        g.gain.setValueAtTime(0.9, t0 + Math.max(1.3, total - 2.2));
+        g.gain.exponentialRampToValueAtTime(0.0001, t0 + total);
+        src.connect(g).connect(dest);
+        src.start(t0);
+        src.stop(t0 + total + 0.1);
+      } else startMusic(audioCtx, dest, total);
       dest.stream.getAudioTracks().forEach((tr) => stream.addTrack(tr));
-    } catch {
+    } catch (e) {
+      audioCtx?.close();
       audioCtx = null;
+      if (music.kind === 'song') throw new Error('song');
     }
   }
   const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 6_000_000 });

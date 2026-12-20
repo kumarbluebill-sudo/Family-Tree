@@ -45,7 +45,9 @@ export function ShareSheet({ lang, title, fileBase, scene, names, fontFamily, re
   const [file, setFile] = useState<File | null>(null);
   const [video, setVideo] = useState<{ url: string; file: File } | null>(null);
   const [progress, setProgress] = useState<number | null>(null);
-  const [music, setMusic] = useState(true);
+  const [music, setMusic] = useState<'built' | 'song' | 'none'>('built');
+  const [song, setSong] = useState<File | null>(null);
+  const songRef = useRef<HTMLInputElement>(null);
   const [err, setErr] = useState('');
   const busy = useRef(false);
 
@@ -101,7 +103,7 @@ export function ShareSheet({ lang, title, fileBase, scene, names, fontFamily, re
         layers,
         scale,
         scene,
-        music,
+        music: music === 'song' && song ? { kind: 'song', data: await song.arrayBuffer() } : music === 'none' ? { kind: 'none' } : { kind: 'built' },
         fontFamily,
         only: fam?.id,
         text: { title: fam ? familyName(fam) : title, subtitle: t(lang, 'people', { n: count }), familyName, madeWith: t(lang, 'madeWith') },
@@ -110,7 +112,7 @@ export function ShareSheet({ lang, title, fileBase, scene, names, fontFamily, re
       const f = new File([blob], `${fileBase}.${ext}`, { type: blob.type });
       setVideo({ url: URL.createObjectURL(blob), file: f });
     } catch (e) {
-      setErr((e as Error).message);
+      setErr((e as Error).message === 'song' ? t(lang, 'badSong') : (e as Error).message);
     } finally {
       setProgress(null);
       busy.current = false;
@@ -180,13 +182,49 @@ export function ShareSheet({ lang, title, fileBase, scene, names, fontFamily, re
                   </select>
                 </label>
               )}
-              <button type="button" className="btn video-btn" disabled={progress !== null || !png} onClick={makeIt}>
+              <button type="button" className="btn video-btn" disabled={progress !== null || !png || (music === 'song' && !song)} onClick={makeIt}>
                 {progress !== null ? t(lang, 'makingVideo', { n: progress }) : t(lang, 'makeVideo')}
               </button>
-              <label className="check">
-                <input type="checkbox" checked={music} onChange={(e) => setMusic(e.target.checked)} disabled={progress !== null} />
-                {t(lang, 'music')}
-              </label>
+              <div className="music-pick" role="radiogroup" aria-label={t(lang, 'music')}>
+                {(['built', 'song', 'none'] as const).map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    role="radio"
+                    aria-checked={music === m}
+                    className={'chip' + (music === m ? ' on' : '')}
+                    disabled={progress !== null}
+                    onClick={() => {
+                      setMusic(m);
+                      if (m === 'song' && !song) songRef.current?.click();
+                    }}
+                  >
+                    {t(lang, m === 'built' ? 'musicBuiltIn' : m === 'song' ? 'musicMine' : 'musicNone')}
+                  </button>
+                ))}
+                <input
+                  ref={songRef}
+                  type="file"
+                  accept="audio/*"
+                  hidden
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    e.target.value = '';
+                    if (f) {
+                      setSong(f);
+                      setMusic('song');
+                    } else if (!song) setMusic('built');
+                  }}
+                />
+              </div>
+              {music === 'song' && (
+                <div className="song-row">
+                  <button type="button" className="btn quiet" onClick={() => songRef.current?.click()} disabled={progress !== null}>
+                    ♪ {song ? song.name : t(lang, 'chooseSong')}
+                  </button>
+                  <p className="song-note">{t(lang, 'songNote')}</p>
+                </div>
+              )}
               {progress !== null && (
                 <div className="bar-track" aria-hidden="true">
                   <div className="bar-fill" style={{ width: `${progress}%` }} />

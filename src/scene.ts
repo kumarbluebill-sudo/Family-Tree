@@ -203,10 +203,8 @@ export function buildScene(layout: Layout, style: TreeStyle): Scene {
     const rr = base * (0.85 + r0() * 0.35);
     const ex = crown.cx + Math.cos(a) * (crown.rx - rr * 0.6);
     const ey = crown.cy + Math.sin(a) * (crown.ry - rr * 0.6);
-    crownBack.push({ cx: ex, cy: ey, r: rr, fill: '#c6dfa9' });
-    if (Math.sin(a) < 0) crownLight.push({ cx: ex - rr * 0.15, cy: ey - rr * 0.18, r: rr * 0.7, fill: '#d9eac2' });
+    void ex; void ey; void rr;
   }
-  canopy.push({ cx: crown.cx, cy: crown.cy, r: 0, fill: '#cfe3b4' }); // core: drawn as an ellipse
 
   // each family sits on its own leafy cushion
   const pods: Pod[] = [];
@@ -220,10 +218,19 @@ export function buildScene(layout: Layout, style: TreeStyle): Scene {
     const n = Math.max(2, Math.ceil(u.w / 95) + 1);
     const back: Blob[] = [];
     const front: Blob[] = [];
-    for (let i = 0; i < n; i++) {
-      const cx = x0 + (n === 1 ? u.w / 2 : (i / (n - 1)) * u.w);
-      back.push({ cx: cx + (r() - 0.5) * 20, cy: cy + (r() - 0.5) * 24, r: 92 + r() * 26, fill: i % 2 ? '#76b35d' : '#6aa954' });
-      front.push({ cx: cx + (r() - 0.5) * 30, cy: cy - 18 + (r() - 0.5) * 20, r: 64 + r() * 22, fill: i % 2 ? '#8cc472' : '#97ca7c' });
+    // like the first design: a clump of round, shaded leaf balls around every person
+    const members = u.members.filter((m) => !isGhost(m));
+    for (const m of members) {
+      const pp = pos.get(m)!;
+      const mx = pp.x + CARD_W / 2;
+      const rr = rng('leaf:' + m);
+      for (let i = 0; i < 4; i++) {
+        const bx = mx + (rr() - 0.5) * 130;
+        const by = cy + 6 + (rr() - 0.5) * 96;
+        const br = 72 + rr() * 44;
+        back.push({ cx: bx + 9, cy: by + 13, r: br * 1.06, fill: '#2f6a2e' });
+        front.push({ cx: bx, cy: by, r: br, fill: `url(#lb${(i + m.length) % 3})` });
+      }
     }
     pods.push({ ox: x0 + u.w / 2, oy: cy + 110, back, front });
     const nl = 6 + n * 3;
@@ -240,7 +247,7 @@ export function buildScene(layout: Layout, style: TreeStyle): Scene {
     }
   }
   // leaves along the crown's edge
-  const nEdge = Math.round(perim / 60);
+  const nEdge = 0;
   for (let i = 0; i < nEdge; i++) {
     const a = r0() * Math.PI * 2;
     const d = 0.96 + r0() * 0.1;
@@ -249,18 +256,20 @@ export function buildScene(layout: Layout, style: TreeStyle): Scene {
   // a few blossoms on the crown, away from people
   const flowers: { x: number; y: number; r: number }[] = [];
   const nFlowers = Math.round((crownW * crownH) / 60000) + 3;
-  for (let i = 0; i < nFlowers * 2 && flowers.length < nFlowers; i++) {
+  for (let i = 0; i < nFlowers * 12 && flowers.length < nFlowers; i++) {
     const a = r0() * Math.PI * 2;
     const d = 0.55 + Math.sqrt(r0()) * 0.38;
     const x = crown.cx + Math.cos(a) * crown.rx * d;
     const y = crown.cy + Math.sin(a) * crown.ry * d;
     if (people.some((p) => x > p.x - 40 && x < p.x + CARD_W + 40 && y > p.y - 30 && y < p.y + CARD_H + 20)) continue;
+    // blossoms only sit on the leaves
+    if (!pods.some((pd) => pd.front.some((b) => (b.cx - x) ** 2 + (b.cy - y) ** 2 < (b.r * 0.85) ** 2))) continue;
     flowers.push({ x, y, r: 5 + r0() * 3 });
   }
   // banyan prop roots: thin roots hanging from the lower crown down to the ground
   const props: string[] = [];
   const crownBottom = crown.cy + crown.ry * 0.78;
-  const nProps = Math.min(4, 2 + Math.floor(crownW / 600));
+  const nProps = 0;
   for (let i = 0; i < nProps; i++) {
     const side = i % 2 ? 1 : -1;
     const k = 1.5 + Math.floor(i / 2) * 1.1 + r0() * 0.3;

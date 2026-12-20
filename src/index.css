@@ -361,6 +361,7 @@ input, select { font: inherit; color: inherit; }
   .sheet.tree .flutter { transform-box: fill-box; transform-origin: 0 50%; animation: flutter 2.8s ease-in-out infinite alternate; }
   .sheet.tree .heart { animation: beat 2.6s ease-in-out infinite; }
   .sheet.tree .sun { animation: sunrise 3.2s cubic-bezier(.2, .7, .2, 1) both; }
+  .sheet.tree .godrays { animation: rays 9s ease-in-out infinite alternate; }
   .sheet.tree .sun-glow { animation: glow 4s ease-in-out infinite alternate; }
   .sheet.tree .sun-rays { animation: spin 60s linear infinite; }
   .sheet.tree .cloud { animation: drift 70s linear infinite; }
@@ -412,3 +413,14 @@ input, select { font: inherit; color: inherit; }
 .light-pill.good { background: #e3f5e8; color: #1f6a3a; }
 .light-pill.low { background: #fde9da; color: #8a3b0c; }
 .photo-err { margin: -4px 0 10px; padding: 10px 14px; border-radius: 12px; background: #fde9da; color: #8a3b0c; font-weight: 600; font-size: 14px; }
+@keyframes rays { from { transform: rotate(-3deg); opacity: 0.7; } to { transform: rotate(3deg); opacity: 1; } }
+.sheet.tree .medal img, .sheet.tree .medal svg { filter: saturate(1.05); }
+.sheet.tree .medal::after { content: ''; position: absolute; inset: 0; border-radius: 50%; background: radial-gradient(circle at 32% 26%, rgba(255,255,255,0.45), rgba(255,255,255,0) 42%), radial-gradient(circle at 70% 85%, rgba(0,0,0,0.18), rgba(0,0,0,0) 55%); pointer-events: none; }
+.sheet.tree .person .medal { position: relative; }
+.music-pick { display: flex; flex-wrap: wrap; gap: 8px; }
+.music-pick .chip { border: 1.5px solid var(--mist); background: #fff; color: var(--ink); border-radius: 999px; padding: 8px 14px; font: inherit; font-weight: 700; font-size: 14px; cursor: pointer; }
+.music-pick .chip.on { background: var(--ink); border-color: var(--ink); color: #fff; }
+.music-pick .chip:focus-visible { outline: 3px solid var(--turmeric); outline-offset: 2px; }
+.song-row { width: 100%; display: grid; gap: 4px; }
+.song-row .btn { justify-self: start; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.song-note { margin: 0; font-size: 13px; color: #5b6b66; }

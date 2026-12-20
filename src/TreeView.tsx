@@ -90,6 +90,11 @@ function TreeBack({ scene }: { scene: Scene }) {
         </radialGradient>
       </defs>
       <rect x="0" y="0" width={W} height={H} fill="url(#sky)" />
+      <g className="godrays" style={{ transformOrigin: `${sunX}px ${sunY}px` }}>
+        {Array.from({ length: 7 }).map((_, i) => (
+          <path key={i} d={`M${sunX},${sunY} L${sunX - 900},${sunY + 260 + i * 170} L${sunX - 900},${sunY + 330 + i * 170} Z`} fill="#fff3cf" opacity={0.16} />
+        ))}
+      </g>
       <g className="sun" style={{ transformOrigin: `${sunX}px ${sunY}px` }}>
         <circle className="sun-glow" cx={sunX} cy={sunY} r={120} fill="url(#sunglow)" style={{ transformOrigin: `${sunX}px ${sunY}px` }} />
         <g className="sun-rays" style={{ transformOrigin: `${sunX}px ${sunY}px` }}>
@@ -129,10 +134,23 @@ function TreeBack({ scene }: { scene: Scene }) {
 
 /** The tree itself: crown, trunk, branches, leaves. It sways gently with the people on it. */
 function TreeBody({ scene }: { scene: Scene }) {
-  const { width: W, height: H, trunk, crown } = scene;
+  const { width: W, height: H, trunk } = scene;
   return (
     <svg className="art body" width={W} height={H} aria-hidden="true">
-      <defs>{BARK}</defs>
+      <defs>
+        {BARK}
+        {[
+          ['#b9e08f', '#6fae52', '#356f2f'],
+          ['#a9d886', '#5f9f47', '#2f652b'],
+          ['#c4e69a', '#78b45a', '#3c7834'],
+        ].map(([hi, mid, lo], i) => (
+          <radialGradient key={i} id={'lb' + i} cx="0.38" cy="0.34" r="0.7" fx="0.3" fy="0.26">
+            <stop offset="0" stopColor={hi} />
+            <stop offset="0.55" stopColor={mid} />
+            <stop offset="1" stopColor={lo} />
+          </radialGradient>
+        ))}
+      </defs>
       {/* banyan prop roots hang behind the crown edge down to the ground */}
       {scene.props.map((d, i) => (
         <path key={'pr' + i} d={d} fill="none" stroke="#7a4d29" strokeWidth={4} strokeLinecap="round" opacity={0.6} />
@@ -147,7 +165,6 @@ function TreeBody({ scene }: { scene: Scene }) {
         {scene.crownBack.map((b, i) => (
           <circle key={'k' + i} cx={b.cx} cy={b.cy} r={b.r} fill={b.fill} />
         ))}
-        {crown && <ellipse cx={crown.cx} cy={crown.cy} rx={crown.rx * 0.86} ry={crown.ry * 0.84} fill="#c6dfa9" />}
         {scene.crownLight.map((b, i) => (
           <circle key={'h' + i} cx={b.cx} cy={b.cy} r={b.r} fill={b.fill} opacity={0.8} />
         ))}
@@ -166,10 +183,10 @@ function TreeBody({ scene }: { scene: Scene }) {
       {scene.pods.map((p, i) => (
         <g key={'pd' + i} className="pod" style={{ transformOrigin: `${p.ox}px ${p.oy}px`, animationDelay: `${-(i % 5) * 1.3}s`, animationDuration: `${5.5 + (i % 3)}s` }}>
           {p.back.map((b, j) => (
-            <circle key={'b' + j} cx={b.cx} cy={b.cy} r={b.r} fill={b.fill} />
+            <circle key={'b' + j} cx={b.cx} cy={b.cy} r={b.r} fill={b.fill} opacity={0.28} />
           ))}
           {p.front.map((b, j) => (
-            <circle key={'f' + j} cx={b.cx} cy={b.cy} r={b.r} fill={b.fill} opacity={0.9} />
+            <circle key={'f' + j} cx={b.cx} cy={b.cy} r={b.r} fill={b.fill} opacity={0.94} />
           ))}
         </g>
       ))}
@@ -233,6 +250,7 @@ function TreeFront({ scene }: { scene: Scene }) {
       {trunk &&
         trunk.roots.map((d, i) => <path key={'r' + i} d={d} fill="none" stroke="#5b391d" strokeWidth={9} strokeLinecap="round" />)}
       <path d={`M0,${g + 30} Q${W / 2},${g - 50} ${W},${g + 30} L${W},${H} L0,${H} Z`} fill="url(#hill)" />
+      <ellipse cx={W / 2} cy={g + 26} rx={Math.min(W * 0.42, (crown?.rx ?? 300) * 0.9)} ry={34} fill="#2d5a24" opacity={0.28} />
       {Array.from({ length: Math.floor(W / 60) }).map((_, i) => {
         const x = 30 + i * 60 + ((i * 37) % 23);
         const y = g + 70 + ((i * 53) % 90);
