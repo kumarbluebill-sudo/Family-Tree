@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="ta">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vamshavali</title>
+<meta name="robots" content="noindex">
+<style>
+  html, body { margin: 0; height: 100%; background: #f6ecd6; font-family: system-ui, sans-serif; color: #173d2c; }
+  main { height: 100%; display: grid; place-content: center; text-align: center; gap: 10px; padding: 24px; }
+  b { font-family: Georgia, serif; letter-spacing: .16em; font-size: 22px; }
+  a { color: #2c6b45; }
+</style>
+</head>
+<body>
+<main>
+  <b>VAMSHAVALI</b>
+  <p>புதிய முகவரிக்கு மாறுகிறது… / Moving to the new address…</p>
+  <p><a id="go" href="https://vamshavali.netlify.app/">vamshavali.netlify.app</a></p>
+</main>
+<script>
+// Vamshavali moved to vamshavali.netlify.app. A phone keeps its family tree in the browser,
+// tied to this old address, so we hand it over once, then open the same link on the new address.
+(function () {
+  var NEW = 'https://vamshavali.netlify.app/';
+  var hash = location.hash;
+  var go = function (token) {
+    var url = NEW + (token ? '#/import/' + token + (hash ? '/' + encodeURIComponent(hash.slice(1)) : '') : hash);
+    document.getElementById('go').href = url;
+    location.replace(url);
+  };
+  var readIdb = function () {
+    return new Promise(function (resolve) {
+      try {
+        var req = indexedDB.open('keyval-store');
+        req.onupgradeneeded = function () { req.result.createObjectStore('keyval'); };
+        req.onerror = function () { resolve({}); };
+        req.onsuccess = function () {
+          var db = req.result, out = {};
+          try {
+            var st = db.transaction('keyval', 'readonly').objectStore('keyval');
+            var cur = st.openCursor();
+            cur.onsuccess = function () {
+              var c = cur.result;
+              if (c) { out[c.key] = c.value; c.continue(); } else { db.close(); resolve(out); }
+            };
+            cur.onerror = function () { resolve(out); };
+          } catch (e) { resolve(out); }
+        };
+      } catch (e) { resolve({}); }
+    });
+  };
+  try { if (localStorage.getItem('vamshavali-moved')) return go(''); } catch (e) { return go(''); }
+  var timer = setTimeout(function () { go(''); }, 15000);
+  readIdb().then(function (idb) {
+    var local = {};
+    for (var i = 0; i < localStorage.length; i++) {
+      var k = localStorage.key(i);
+      if (/^(vamshavali|kudumbam)-/.test(k)) local[k] = localStorage.getItem(k);
+    }
+    var fam = idb['kudumbam-family-v1'];
+    var hasTree = fam && fam.people && Object.keys(fam.people).length > 0;
+    if (!hasTree && !local['vamshavali-share'] && !local['vamshavali-joined']) { clearTimeout(timer); return go(''); }
+    return fetch(NEW + 'api/tree/handoff', { method: 'POST', headers: { 'content-type': 'text/plain' }, body: JSON.stringify({ local: local, idb: idb }) })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (j) {
+        clearTimeout(timer);
+        if (j && j.token) { try { localStorage.setItem('vamshavali-moved', '1'); } catch (e) {} go(j.token); }
+        else go('');
+      });
+  }).catch(function () { clearTimeout(timer); go(''); });
+})();
+if ('serviceWorker' in navigator) navigator.serviceWorker.getRegistrations().then(function (rs) { rs.forEach(function (r) { r.update(); }); }).catch(function () {});
+</script>
+</body>
+</html>

@@ -32,12 +32,16 @@ import '@fontsource/cinzel/700.css';
 import './index.css';
 import App from './App.tsx';
 import { Splash } from './Logo';
+import { importFromOldAddress } from './moved';
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <App />
-    <Splash />
-  </StrictMode>,
+// bring a phone's tree over from the old website address first, then start the app
+importFromOldAddress().finally(() =>
+  createRoot(document.getElementById('root')!).render(
+    <StrictMode>
+      <App />
+      <Splash />
+    </StrictMode>,
+  ),
 );
 
 if ('serviceWorker' in navigator && import.meta.env.PROD) {

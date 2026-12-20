@@ -10,8 +10,15 @@ import { mergeTrees } from './merge.mjs';
 const MAX_BYTES = 5_500_000; // Netlify functions accept about 6 MB per request
 const ID_RE = /^[a-z0-9]{12}$/;
 
-const json = (status, body) =>
-  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
+const json = (status, body, extra = {}) =>
+  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...extra } });
+
+// Moving to the new website address: the old address (mk-family-tree) hands each phone's saved
+// tree and settings over once, through a short-lived note that the new address reads and deletes.
+const OLD_ORIGIN = 'https://mk-family-tree.netlify.app';
+const CORS = { 'access-control-allow-origin': OLD_ORIGIN, 'access-control-allow-methods': 'POST, OPTIONS', 'access-control-allow-headers': 'content-type', vary: 'origin' };
+const HANDOFF_RE = /^[a-z0-9]{32}$/;
+const HANDOFF_TTL = 3 * 24 * 3600 * 1000;
 
 function rand(n) {
   const chars = 'abcdefghijklmnopqrstuvwxyz0123456789';
@@ -84,6 +91,34 @@ export async function handle(req, store) {
   const url = new URL(req.url);
   const m = url.pathname.match(/^\/api\/tree(?:\/([^/]+))?(?:\/([^/]+))?\/?$/);
   if (!m) return json(404, { error: 'not_found' });
+
+  // /api/tree/handoff        POST  (from the old address) keep this phone's data -> { token }
+  // /api/tree/handoff/:token GET   (on the new address) read it once; it is deleted
+  if (m[1] === 'handoff') {
+    if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
+    if (req.method === 'POST' && !m[2]) {
+      const text = await req.text();
+      if (text.length > MAX_BYTES) return json(413, { error: 'too_big' }, CORS);
+      let body;
+      try {
+        body = JSON.parse(text);
+      } catch {
+        return json(400, { error: 'bad_json' }, CORS);
+      }
+      if (!body || typeof body !== 'object' || typeof body.local !== 'object' || typeof body.idb !== 'object') return json(400, { error: 'bad_data' }, CORS);
+      const token = rand(32);
+      await store.setJSON('handoff-' + token, { local: body.local, idb: body.idb, createdAt: Date.now() });
+      return json(201, { token }, CORS);
+    }
+    if (req.method === 'GET' && HANDOFF_RE.test(m[2] || '')) {
+      const rec = await store.get('handoff-' + m[2], { type: 'json' });
+      if (!rec) return json(404, { error: 'not_found' });
+      await store.delete('handoff-' + m[2]);
+      if (Date.now() - rec.createdAt > HANDOFF_TTL) return json(404, { error: 'not_found' });
+      return json(200, { local: rec.local, idb: rec.idb });
+    }
+    return json(405, { error: 'method' });
+  }
 
   // /api/tree/code/:CODE  GET  find a family by its Family ID
   if (m[1] === 'code') {

@@ -1,0 +1,13 @@
+[build]
+  publish = "."
+
+# every old link opens the moving page, which carries the link (#...) to the new address
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    Cache-Control = "no-cache"
