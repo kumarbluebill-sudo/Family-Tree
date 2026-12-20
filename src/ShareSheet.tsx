@@ -13,6 +13,7 @@ type Props = {
   names: Record<string, string>;
   fontFamily: string;
   render: (pixelRatio: number, layer?: Layer) => Promise<string>; // tree sheet as a PNG data URL
+  link: { url: string | null; editUrl?: string; canCreate: boolean; onCreate?: () => Promise<string>; onStop?: () => Promise<void> };
   onToast: (s: string) => void;
   onClose: () => void;
 };
@@ -35,7 +36,34 @@ const loadImg = async (url: string) => {
   return img;
 };
 
-export function ShareSheet({ lang, title, fileBase, scene, names, fontFamily, render, onToast, onClose }: Props) {
+export function ShareSheet({ lang, title, fileBase, scene, names, fontFamily, render, link, onToast, onClose }: Props) {
+  const [linkBusy, setLinkBusy] = useState(false);
+  const [linkErr, setLinkErr] = useState('');
+  const copy = async (text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
+    }
+    onToast(t(lang, 'linkCopied'));
+  };
+  const create = async () => {
+    if (!link.onCreate || linkBusy) return;
+    setLinkBusy(true);
+    setLinkErr('');
+    try {
+      await link.onCreate();
+    } catch (e) {
+      setLinkErr((e as Error).message);
+    } finally {
+      setLinkBusy(false);
+    }
+  };
   const [only, setOnly] = useState('');
   const familyName = (f: Family) => {
     const ns = f.parents.map((id) => names[id]).filter(Boolean);
@@ -126,6 +154,47 @@ export function ShareSheet({ lang, title, fileBase, scene, names, fontFamily, re
           ×
         </button>
         <h3>{t(lang, 'shareTitle')}</h3>
+        <section className="family-link">
+          <h4>{t(lang, 'familyLink')}</h4>
+          {link.url ? (
+            <>
+              <div className="link-box">
+                <input readOnly value={link.url} aria-label={t(lang, 'familyLink')} onFocus={(e) => e.target.select()} />
+              </div>
+              <div className="share-row">
+                <a className="app-btn wa" href={`https://wa.me/?text=${encodeURIComponent(title + '\n' + link.url)}`} target="_blank" rel="noopener">
+                  {t(lang, 'sendWhatsApp')}
+                </a>
+                <button type="button" className="btn" onClick={() => copy(link.url!)}>
+                  {t(lang, 'copyLink')}
+                </button>
+              </div>
+              <p className="share-note">{t(lang, 'linkNote')}</p>
+              {link.editUrl && (
+                <details className="link-more">
+                  <summary>{t(lang, 'editLink')}</summary>
+                  <p className="share-note">{t(lang, 'editLinkNote')}</p>
+                  <div className="share-row">
+                    <button type="button" className="btn" onClick={() => copy(link.editUrl!)}>
+                      {t(lang, 'editLink')}
+                    </button>
+                    <button type="button" className="btn quiet danger-link" onClick={() => confirm(t(lang, 'stopSharingConfirm')) && link.onStop?.()}>
+                      {t(lang, 'stopSharing')}
+                    </button>
+                  </div>
+                </details>
+              )}
+            </>
+          ) : link.canCreate ? (
+            <>
+              <button type="button" className="btn primary" disabled={linkBusy} onClick={create}>
+                {linkBusy ? t(lang, 'makingLink') : t(lang, 'makeLink')}
+              </button>
+              <p className="share-note">{t(lang, 'linkNote')}</p>
+              {linkErr && <p className="err">{linkErr}</p>}
+            </>
+          ) : null}
+        </section>
         <div className="share-preview">{video ? <video src={video.url} controls playsInline /> : png ? <img src={png} alt="" /> : <span className="spinner" />}</div>
 
         {video ? (

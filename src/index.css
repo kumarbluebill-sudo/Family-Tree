@@ -424,3 +424,19 @@ input, select { font: inherit; color: inherit; }
 .song-row { width: 100%; display: grid; gap: 4px; }
 .song-row .btn { justify-self: start; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .song-note { margin: 0; font-size: 13px; color: #5b6b66; }
+/* family link */
+.family-link { margin: 4px 0 14px; padding: 14px; border-radius: 16px; background: #f1f6ee; border: 1.5px solid #d7e6d0; display: grid; gap: 10px; }
+.family-link h4 { margin: 0; font-size: 16px; color: var(--ink); }
+.family-link .share-row { margin: 0; }
+.family-link a.app-btn { text-decoration: none; display: inline-flex; align-items: center; justify-content: center; padding: 10px 16px; }
+.link-box input { width: 100%; box-sizing: border-box; padding: 10px 12px; border-radius: 12px; border: 1.5px solid var(--mist); background: #fff; font: inherit; font-size: 14px; color: var(--ink); }
+.link-more summary { cursor: pointer; font-weight: 700; color: #3c5a5e; font-size: 14px; }
+.link-more[open] { display: grid; gap: 8px; }
+.viewer-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 16px; background: #fff7e0; border-bottom: 1.5px solid #f0dfa8; color: var(--ink); font-weight: 700; flex-wrap: wrap; }
+.link-msg { display: grid; justify-items: center; gap: 16px; padding: 40px 20px; text-align: center; font-weight: 600; color: var(--ink); }
+.link-msg svg { max-width: 220px; }
+.wa-send { margin: 10px 0 4px; }
+.wa-send > .app-btn { width: 100%; padding: 11px 14px; }
+.wa-send form { display: grid; gap: 8px; }
+.wa-send .share-row { margin: 0; }
+.wa-send .app-btn { padding: 10px 16px; }

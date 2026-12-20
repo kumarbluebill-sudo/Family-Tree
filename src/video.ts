@@ -6,6 +6,7 @@
 // on the spot with Web Audio, so it is free to use anywhere.
 import type { Family, Scene } from './scene';
 import { CARD_H, CARD_W } from './scene';
+import { AudioBufferSource, BufferTarget, CanvasSource, Mp4OutputFormat, Output, QUALITY_HIGH, QUALITY_MEDIUM, canEncodeAudio, canEncodeVideo } from 'mediabunny';
 
 export type VideoText = { title: string; subtitle: string; familyName: (f: Family) => string; madeWith: string };
 export type VideoLayers = { all: HTMLImageElement; back?: HTMLImageElement; body?: HTMLImageElement; front?: HTMLImageElement };
@@ -25,7 +26,7 @@ function pickMime(): string {
 type Cam = { x: number; y: number; z: number }; // centre in sheet px, zoom = output px per sheet px
 
 /** Soft tanpura drone and a slow pentatonic tune (Mohanam notes). */
-function startMusic(ctx: AudioContext, dest: AudioNode, seconds: number) {
+function startMusic(ctx: BaseAudioContext, dest: AudioNode, seconds: number) {
   const master = ctx.createGain();
   master.gain.value = 0.0001;
   master.gain.exponentialRampToValueAtTime(0.5, ctx.currentTime + 1.2);
@@ -407,6 +408,63 @@ export async function makeVideo(opts: {
     }
   };
 
+  // Best path: encode frame by frame into a normal MP4 (with its length written at the start),
+  // so every phone, WhatsApp and gallery app shows and plays the full video.
+  const offline = typeof VideoEncoder !== 'undefined' && (await canEncodeVideo('avc', { width: W, height: H, frameRate: FPS, quality: QUALITY_HIGH }).catch(() => false));
+  if (offline) {
+    let audio: AudioBuffer | null = null;
+    if (music.kind !== 'none') {
+      const rate = 48000;
+      const octx = new OfflineAudioContext(2, Math.ceil(rate * total), rate);
+      if (music.kind === 'song') {
+        let buf: AudioBuffer;
+        try {
+          buf = await octx.decodeAudioData(music.data.slice(0));
+        } catch {
+          throw new Error('song');
+        }
+        const src = octx.createBufferSource();
+        src.buffer = buf;
+        src.loop = buf.duration < total;
+        const g = octx.createGain();
+        g.gain.setValueAtTime(0.0001, 0);
+        g.gain.exponentialRampToValueAtTime(0.9, 1.2);
+        g.gain.setValueAtTime(0.9, Math.max(1.3, total - 2.2));
+        g.gain.exponentialRampToValueAtTime(0.0001, total);
+        src.connect(g).connect(octx.destination);
+        src.start(0);
+      } else startMusic(octx, octx.destination, total);
+      audio = await octx.startRendering();
+    }
+    const output = new Output({ format: new Mp4OutputFormat({ fastStart: 'in-memory' }), target: new BufferTarget() });
+    const video = new CanvasSource(canvas, { codec: 'avc', quality: QUALITY_MEDIUM, keyFrameInterval: 2 });
+    output.addVideoTrack(video, { frameRate: FPS });
+    let audioSrc: AudioBufferSource | null = null;
+    if (audio) {
+      const codec = (await canEncodeAudio('aac', { numberOfChannels: 2, sampleRate: 48000 }).catch(() => false)) ? 'aac' : 'opus';
+      audioSrc = new AudioBufferSource({ codec, quality: QUALITY_MEDIUM });
+      output.addAudioTrack(audioSrc);
+    }
+    await output.start();
+    const audioDone = audio && audioSrc ? audioSrc.add(audio) : Promise.resolve();
+    const frames = Math.ceil(total * FPS);
+    for (let i = 0; i < frames; i++) {
+      frameAt(i / FPS);
+      await video.add(i / FPS, 1 / FPS);
+      if (i % 10 === 0) {
+        onProgress(Math.min(99, Math.round((i / frames) * 100)));
+        await new Promise((r) => setTimeout(r, 0)); // let the progress bar redraw
+      }
+    }
+    video.close();
+    await audioDone;
+    audioSrc?.close();
+    await output.finalize();
+    onProgress(100);
+    return { blob: new Blob([output.target.buffer!], { type: 'video/mp4' }), ext: 'mp4' };
+  }
+
+  // Older browsers: record the canvas live while it plays
   const mime = pickMime();
   if (!mime) throw new Error('This browser cannot record video');
   const stream = canvas.captureStream(FPS);
@@ -444,7 +502,7 @@ export async function makeVideo(opts: {
   const done = new Promise<void>((res) => (rec.onstop = () => res()));
 
   frameAt(0);
-  rec.start(250);
+  rec.start();
   const t0 = performance.now();
   await new Promise<void>((resolve) => {
     const tick = () => {
