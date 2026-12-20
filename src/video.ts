@@ -98,15 +98,15 @@ export async function makeVideo(opts: {
     const x1 = Math.max(...xs) + CARD_W + 22;
     const y0 = Math.min(...ys) - 22;
     const y1 = Math.max(...ys) + CARD_H + 10;
-    const z = Math.max(fitAll.z * 1.15, Math.min(2.4, (W * 0.84) / (x1 - x0), (H * 0.5) / (y1 - y0)));
+    // leave room: the family's faces grow a little more once the camera arrives
+    const z = Math.max(fitAll.z * 1.15, Math.min(2.1, (W * 0.66) / (x1 - x0), (H * 0.4) / (y1 - y0)));
     return { cam: { x: (x0 + x1) / 2, y: (y0 + y1) / 2 + 40 / z, z }, box: [x0, y0, x1, y1] };
   };
 
-  type Seg = { kind: 'intro' | 'title' | 'grow' | 'gen' | 'move' | 'hold' | 'end'; row?: number; dur: number; from?: Cam; to?: Cam; caption?: string; box?: [number, number, number, number]; badge?: string };
+  type Seg = { kind: 'intro' | 'title' | 'grow' | 'gen' | 'move' | 'hold' | 'end'; row?: number; ids?: string[]; focus?: [number, number]; dur: number; from?: Cam; to?: Cam; caption?: string; box?: [number, number, number, number]; badge?: string };
   const families = only ? scene.families.filter((f) => f.id === only) : scene.families;
   const many = families.length > 1;
   const holdDur = !many ? 5.5 : families.length > 10 ? 1.7 : 2.4;
-  const moveDur = families.length > 10 ? 1.1 : 1.4;
   const segs: Seg[] = [
     { kind: 'intro', dur: INTRO },
     { kind: 'title', dur: 3.2 },
@@ -120,15 +120,24 @@ export async function makeVideo(opts: {
     rows.forEach((_, r) => segs.push({ kind: 'gen', dur: genDur, row: r, from: fitAll, to: fitAll }));
     segs.push({ kind: 'hold', dur: 1.6, from: fitAll, to: { ...fitAll, z: fitAll.z * 1.06 } });
   } else segs.push({ kind: 'hold', dur: 2.4, from: fitAll, to: { ...fitAll, z: fitAll.z * 1.06 } });
-  let prev: Cam = { ...fitAll, z: fitAll.z * 1.06 };
+  // each family: the camera flies in, the rest of the tree dims and the family's faces grow and glow,
+  // then everything eases back out to the whole tree before the next family
+  const overview: Cam = { ...fitAll, z: fitAll.z * 1.06 };
+  let prev: Cam = overview;
+  const inDur = families.length > 10 ? 1.0 : 1.3;
+  const outDur = families.length > 10 ? 0.8 : 1.1;
   families.forEach((f, i) => {
-    const { cam, box } = frameOf(f);
+    const { cam } = frameOf(f);
+    const ids = [...f.parents, ...f.children].filter((id) => pos.has(id));
     const caption = text.familyName(f);
     const badge = many ? `${i + 1} / ${families.length}` : undefined;
-    segs.push({ kind: 'move', dur: moveDur, from: prev, to: cam, caption, box, badge });
-    const to = { ...cam, z: cam.z * (many ? 1.05 : 1.12) };
-    segs.push({ kind: 'hold', dur: holdDur, from: cam, to, caption, box, badge });
-    prev = to;
+    segs.push({ kind: 'move', dur: inDur, from: prev, to: cam, caption, badge, ids, focus: [0, 1] });
+    const to = { ...cam, z: cam.z * 1.04 };
+    segs.push({ kind: 'hold', dur: holdDur, from: cam, to, caption, badge, ids, focus: [1, 1] });
+    if (many && i < families.length - 1) {
+      segs.push({ kind: 'move', dur: outDur, from: to, to: overview, ids, focus: [1, 0] });
+      prev = overview;
+    } else prev = to;
   });
   segs.push({ kind: 'move', dur: 1.7, from: prev, to: fitAll });
   segs.push({ kind: 'end', dur: 3, from: fitAll, to: fitAll });
@@ -343,23 +352,59 @@ export async function makeVideo(opts: {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
   };
 
-  const spotlight = (cam: Cam, box: [number, number, number, number], a: number) => {
-    if (a <= 0) return;
+  // which people-only picture holds each person (for the zoomed-in faces)
+  const genOf = new Map<string, number>();
+  genPeople.forEach((row, r) => row.forEach((q) => genOf.set(q.id, r)));
+  const focusOn = (cam: Cam, ids: string[], f: number) => {
+    if (f <= 0.001) return;
     const toX = (x: number) => W / 2 + (x - cam.x) * cam.z;
     const toY = (y: number) => H / 2 + (y - cam.y) * cam.z;
-    const [x0, y0, x1, y1] = box;
-    ctx.save();
-    ctx.fillStyle = `rgba(12,28,20,${0.42 * a})`;
-    ctx.beginPath();
-    ctx.rect(0, 0, W, H);
-    ctx.roundRect(toX(x0), toY(y0), toX(x1) - toX(x0), toY(y1) - toY(y0), 36 * cam.z);
-    ctx.fill('evenodd');
-    ctx.strokeStyle = `rgba(255,236,170,${0.85 * a})`;
-    ctx.lineWidth = 6;
-    ctx.beginPath();
-    ctx.roundRect(toX(x0), toY(y0), toX(x1) - toX(x0), toY(y1) - toY(y0), 36 * cam.z);
-    ctx.stroke();
-    ctx.restore();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    // the rest of the tree goes soft and dark
+    ctx.fillStyle = `rgba(10,24,16,${0.66 * f})`;
+    ctx.fillRect(0, 0, W, H);
+    const people = ids.map((id) => pos.get(id)!).filter(Boolean);
+    if (!people.length) return;
+    const gx = people.reduce((a, q) => a + q.x + CARD_W / 2, 0) / people.length;
+    const gy = people.reduce((a, q) => a + q.y + CARD_H / 2, 0) / people.length;
+    // the faces grow as much as the screen allows (up to 1.6x), so a family is clearly the star
+    const minX = Math.min(...people.map((q) => q.x));
+    const maxX = Math.max(...people.map((q) => q.x)) + CARD_W;
+    const minY = Math.min(...people.map((q) => q.y));
+    const maxY = Math.max(...people.map((q) => q.y)) + CARD_H;
+    const room = Math.min((W * 0.9) / ((maxX - minX + 70) * cam.z), (H * 0.62) / ((maxY - minY + 100) * cam.z));
+    const grow = 1 + (Math.max(1.15, Math.min(1.6, room)) - 1) * f;
+    const padX = 34;
+    const padTop = 26;
+    const padBottom = 70;
+    for (const id of ids) {
+      const q = pos.get(id);
+      if (!q) continue;
+      const r = genOf.get(id);
+      const img = r !== undefined && layers.gens?.[r] ? layers.gens[r] : layers.all;
+      const k = img.width / SW;
+      const cx = q.x + CARD_W / 2;
+      const cy = q.y + CARD_H / 2;
+      // spread the family out from its middle as it grows, so nobody overlaps
+      const dx = toX(gx + (cx - gx) * grow);
+      const dy = toY(gy + (cy - gy) * grow);
+      const sz = cam.z * grow;
+      // a warm glow behind each face
+      const glow = ctx.createRadialGradient(dx, dy - CARD_H * 0.12 * sz, 10, dx, dy - CARD_H * 0.12 * sz, CARD_W * 0.9 * sz);
+      glow.addColorStop(0, `rgba(255,236,170,${0.55 * f})`);
+      glow.addColorStop(1, 'rgba(255,236,170,0)');
+      ctx.fillStyle = glow;
+      ctx.fillRect(dx - CARD_W * sz, dy - CARD_H * sz, CARD_W * 2 * sz, CARD_H * 2 * sz);
+      const sx = (q.x - padX) * k;
+      const sy = (q.y - padTop) * k;
+      const sw = (CARD_W + padX * 2) * k;
+      const sh = (CARD_H + padTop + padBottom) * k;
+      const w = (CARD_W + padX * 2) * sz;
+      const h = (CARD_H + padTop + padBottom) * sz;
+      ctx.globalAlpha = Math.min(1, f * 1.6);
+      ctx.drawImage(img, sx, sy, sw, sh, dx - (CARD_W / 2 + padX) * sz, dy - (CARD_H / 2 + padTop) * sz, w, h);
+      ctx.globalAlpha = 1;
+    }
   };
 
   const caption = (s: string, a: number, badge?: string) => {
@@ -531,7 +576,7 @@ export async function makeVideo(opts: {
           return;
         }
         drawTree(cam, tsec);
-        if (s.box) spotlight(cam, s.box, s.kind === 'move' ? Math.max(0, (p - 0.5) * 2) : 1);
+        if (s.ids && s.focus) focusOn(cam, s.ids, s.focus[0] + (s.focus[1] - s.focus[0]) * ease(p));
         if (s.caption) caption(s.caption, s.kind === 'move' ? Math.min(1, Math.max(0, (p - 0.3) * 2)) : 1, s.badge);
         if (s.kind !== 'end') branding(1);
         if (s.kind === 'end') {

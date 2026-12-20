@@ -461,7 +461,7 @@ input, select { font: inherit; color: inherit; }
 .brand-x { display: none; }
 .sheet.exporting .brand-x { display: flex; }
 .brand-top {
-  position: absolute; left: 26px; top: 24px; z-index: 6; align-items: center; gap: 10px; transform-origin: 0 0;
+  position: absolute; left: 30px; bottom: 30px; z-index: 6; align-items: center; gap: 10px; transform-origin: 0 100%;
   padding: 8px 18px 8px 10px; border-radius: 18px;
   background: rgba(255, 250, 238, 0.93); box-shadow: 0 4px 14px rgba(23, 61, 44, 0.18), 0 0 0 1.5px rgba(224, 176, 87, 0.55);
 }
