@@ -21,7 +21,29 @@ import { LANGUAGES, ageOf, fmtDate, guessLang, t } from './i18n';
 import type { Key } from './i18n';
 import { sampleFamily } from './sample';
 import type { ShareInfo } from './cloud';
-import { CloudError, clearHash, createShare, editUrl, getLocalShare, getPhone, loadShare, parseHash, savePhone, setLocalShare, stopShare, updateShare, viewUrl, waNumber } from './cloud';
+import {
+  CloudError,
+  addRemoved,
+  clearHash,
+  clearRemoved,
+  contribute,
+  contributorId,
+  createShare,
+  editUrl,
+  getLocalShare,
+  getPhone,
+  getRemoved,
+  getSelf,
+  loadShare,
+  parseHash,
+  savePhone,
+  setLocalShare,
+  setSelf,
+  stopShare,
+  updateShare,
+  viewUrl,
+  waNumber,
+} from './cloud';
 
 type View = 'mine' | 'all';
 export type Layer = 'all' | 'back' | 'body' | 'front';
@@ -43,25 +65,44 @@ const FONT_BY_LANG: Record<Lang, string> = {
 
 export default function App() {
   const fam = useFamily();
-  // someone else's tree opened from a family link: shown view-only, never saved on this phone unless they copy it
-  const [shared, setShared] = useState<{ id: string; owner: string; data: FamilyData } | null>(null);
+  // a family tree opened from a family link: everyone with the link can add their family to it.
+  // `data` is the tree as saved on the website; `self` is who this phone is in it.
+  const [shared, setShared] = useState<{ id: string; owner: string; data: FamilyData; self?: string } | null>(null);
   const [linkState, setLinkState] = useState<'idle' | 'loading' | 'missing' | 'offline'>(() => (parseHash() ? 'loading' : 'idle'));
   const [share, setShareState] = useState<ShareInfo | null>(getLocalShare);
-  const readOnly = !!shared;
+  const readOnly = false;
+  const contributor = useMemo(() => contributorId(), []);
   // the owner's tree opened with the edit link: applied once this phone's storage has loaded
   const [pendingEdit, setPendingEdit] = useState<FamilyData | null>(null);
   useEffect(() => {
     if (pendingEdit && fam.data) {
       fam.setData(pendingEdit);
+      lastSynced.current = pendingEdit;
       setPendingEdit(null);
       firstFit.current = true;
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pendingEdit, fam.data]);
   const [waFor, setWaFor] = useState<{ id: string; num: string; err: string } | null>(null);
-  const data = shared ? shared.data : fam.data;
-  const setData = useCallback((d: FamilyData) => !readOnly && fam.setData(d), [readOnly, fam]);
-  const update = useCallback((fn: (d: FamilyData) => FamilyData) => !readOnly && fam.update(fn), [readOnly, fam]);
+  const data = useMemo(() => (shared ? { ...shared.data, meId: shared.self && shared.data.people[shared.self] ? shared.self : shared.data.meId } : fam.data), [shared, fam.data]);
+  const setData = useCallback(
+    (d: FamilyData) => (shared ? setShared((s) => (s ? { ...s, data: { ...d, meId: s.data.meId } } : s)) : fam.setData(d)),
+    [shared, fam],
+  );
+  const update = useCallback(
+    (fn: (d: FamilyData) => FamilyData) =>
+      shared
+        ? setShared((s) => {
+            if (!s) return s;
+            const view = { ...s.data, meId: s.self && s.data.people[s.self] ? s.self : s.data.meId };
+            return { ...s, data: { ...fn(view), meId: s.data.meId } };
+          })
+        : fam.update(fn),
+    [shared, fam],
+  );
+  /** in someone else's shared tree you may change yourself and the people you added */
+  const canEditP = (p: Person) => !shared || p.id === shared.self || p.by === contributor;
+  const linkId = shared ? shared.id : share?.id;
   const [lang, setLang] = useState<Lang>(guessLang);
   const [style, setStyle] = useState<TreeStyle>(() => (localStorage.getItem('kudumbam-style') as TreeStyle) || 'tree');
   const [view, setView] = useState<View>('mine');
@@ -76,7 +117,7 @@ export default function App() {
   const restoreRef = useRef<HTMLInputElement>(null);
   const firstFit = useRef(true);
 
-  // open a family link (#/t/id to view, #/e/id.key to edit on another phone of the owner)
+  // open a family link (#/t/id[/person] to see and add to it, #/e/id.key for the owner's other phone)
   useEffect(() => {
     const h = parseHash();
     if (!h) return;
@@ -84,9 +125,12 @@ export default function App() {
     loadShare(id)
       .then((r) => {
         if ('view' in h) {
-          // a link sent to one relative opens from their point of view: they are "you" in it
-          const me = h.person && r.data.people[h.person] ? h.person : r.data.meId;
-          setShared({ id, owner: r.owner, data: { ...r.data, meId: me } });
+          // the link opens from the point of view of the person it was sent to, or of whoever this phone said it is
+          const saved = getSelf(id);
+          const self = saved && r.data.people[saved] ? saved : h.person && r.data.people[h.person] ? h.person : undefined;
+          if (self && !saved) setSelf(id, self);
+          lastSynced.current = r.data;
+          setShared({ id, owner: r.owner, data: r.data, self });
         } else {
           setPendingEdit(r.data);
           setLocalShare(h.edit);
@@ -101,44 +145,92 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // keep the family link up to date: every change on the owner's phone is saved there a moment later
-  const lastSaved = useRef<FamilyData | null>(null);
+  // a family link opened while the app is already open in this tab
   useEffect(() => {
-    if (readOnly || !share || !fam.data || fam.data === lastSaved.current) return;
-    if (!lastSaved.current) {
-      lastSaved.current = fam.data; // first load: nothing changed yet
+    const onHash = () => parseHash() && location.reload();
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
+
+  // keep this phone and the family link in step, both ways:
+  // changes made here are sent a moment later (the website merges them with everyone else's),
+  // and what others added is fetched when the app opens, comes back to the screen, and every 30 seconds
+  const lastSynced = useRef<FamilyData | null>(null);
+  const local = shared ? shared.data : share ? fam.data : null;
+  const applyRemote = useCallback(
+    (d: FamilyData) => {
+      lastSynced.current = d;
+      if (shared) setShared((s) => (s ? { ...s, data: d } : s));
+      else fam.setData({ ...d, meId: fam.data?.meId && d.people[fam.data.meId] ? fam.data.meId : d.meId });
+    },
+    [shared, fam],
+  );
+  useEffect(() => {
+    if (!local || !linkId || local === lastSynced.current) return;
+    if (!lastSynced.current) {
+      lastSynced.current = local; // first load on the owner's phone: nothing changed yet
       return;
     }
-    const d = fam.data;
+    const d = local;
     const h = setTimeout(() => {
-      const owner = d.meId && d.people[d.meId] ? d.people[d.meId].name : '';
-      updateShare(share, d, owner)
-        .then(() => (lastSaved.current = d))
+      const removed = getRemoved(linkId);
+      const req = shared
+        ? contribute(linkId, d, shared.self, removed)
+        : updateShare(share!, d, d.meId && d.people[d.meId] ? d.people[d.meId].name : '', removed);
+      req
+        .then((r) => {
+          clearRemoved(linkId);
+          if ((shared ? shared.data : fam.data) === d) applyRemote(r.data);
+          else lastSynced.current = d;
+        })
         .catch((e) => {
-          if (e instanceof CloudError && (e.message === 'not_found' || e.message === 'wrong_key')) {
+          if (!shared && e instanceof CloudError && (e.message === 'not_found' || e.message === 'wrong_key')) {
             setLocalShare(null);
             setShareState(null);
           }
         });
-    }, 1500);
+    }, 1200);
     return () => clearTimeout(h);
-  }, [fam.data, share, readOnly]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [local, linkId]);
+  useEffect(() => {
+    if (!linkId) return;
+    const pull = () => {
+      if (document.visibilityState !== 'visible') return;
+      const cur = shared ? shared.data : fam.data;
+      if (cur && cur !== lastSynced.current) return; // a change of ours is about to be sent
+      loadShare(linkId)
+        .then((r) => {
+          const now = shared ? shared.data : fam.data;
+          if (now === cur && JSON.stringify(r.data) !== JSON.stringify(cur)) applyRemote(r.data);
+        })
+        .catch(() => {});
+    };
+    if (!shared) pull();
+    const timer = setInterval(pull, 30000);
+    document.addEventListener('visibilitychange', pull);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', pull);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [linkId, shared?.self]);
 
   const makeLink = useCallback(async () => {
-    if (!fam.data || readOnly) return '';
+    if (!fam.data || shared) return '';
     const d = fam.data;
     const owner = d.meId && d.people[d.meId] ? d.people[d.meId].name : '';
     try {
       const s = await createShare(d, owner);
       setLocalShare(s);
       setShareState(s);
-      lastSaved.current = d;
+      lastSynced.current = d;
       return viewUrl(s.id);
     } catch (e) {
       const m = e instanceof CloudError ? e.message : '';
       throw new Error(t(lang, m === 'too_big' ? 'tooBig' : 'linkOffline'));
     }
-  }, [fam.data, readOnly, lang]);
+  }, [fam.data, shared, lang]);
 
   const endLink = useCallback(async () => {
     if (!share) return;
@@ -155,13 +247,13 @@ export default function App() {
     const num = waNumber(raw);
     if (!num) return setWaFor((w) => (w ? { ...w, err: t(lang, 'badNumber') } : w));
     savePhone(personId, raw);
-    const p = fam.data!.people[personId];
-    const owner = meId ? fam.data!.people[meId].name : '';
+    const p = data!.people[personId];
+    const sender = meId ? data!.people[meId].name : '';
     // open the window now (phones block windows opened after a wait), then point it at WhatsApp
     const win = window.open('', '_blank');
     try {
-      const id = share ? share.id : (await makeLink(), getLocalShare()!.id);
-      const text = `${t(lang, 'waMessage', { name: p.name, owner })}\n${viewUrl(id, personId)}`;
+      const id = shared ? shared.id : share ? share.id : (await makeLink(), getLocalShare()!.id);
+      const text = `${t(lang, 'waMessage', { name: p.name, owner: sender })}\n${viewUrl(id, personId)}`;
       const url = `https://wa.me/${num}?text=${encodeURIComponent(text)}`;
       if (win) win.location.href = url;
       else location.href = url;
@@ -176,11 +268,12 @@ export default function App() {
     if (!shared) return;
     const mine = fam.data;
     if (mine && Object.keys(mine.people).length && !confirm(t(lang, 'makeMineConfirm'))) return;
-    fam.setData(structuredClone(shared.data));
-    // the copy is a new tree: it is not linked to the owner's family link
+    fam.setData(structuredClone({ ...shared.data, meId: data?.meId }));
+    // the copy is a new tree: it is not linked to the family link
     setLocalShare(null);
     setShareState(null);
     setShared(null);
+    lastSynced.current = null;
     clearHash();
     setFocusId(null);
     setSelected(null);
@@ -317,7 +410,7 @@ export default function App() {
       // no panel here: the empty "+" seats around the new person show what to add next
       setData({ ...emptyFamily(), meId: p.id, people: { [p.id]: p } });
     } else {
-      const p = makePerson(vals);
+      const p = makePerson(shared ? { ...vals, by: contributor } : vals);
       const rel: Relation = form.rel === 'son' || form.rel === 'daughter' ? (vals.gender === 'male' ? 'son' : 'daughter') : form.rel;
       update((d) => addRelative(d, form.anchor, rel, p));
       setToast(t(lang, 'added', { name: p.name }));
@@ -491,7 +584,7 @@ export default function App() {
                 <button role="menuitem" type="button" onClick={downloadPicture}>
                   {t(lang, 'download')}
                 </button>
-                {!readOnly && (
+                {!shared && (
                   <>
                 <button role="menuitem" type="button" onClick={saveBackup}>
                   {t(lang, 'backup')}
@@ -523,8 +616,8 @@ export default function App() {
       </header>
       {shared && (
         <div className="viewer-bar" role="status">
-          <span>{t(lang, 'viewOnly', { name: shared.owner || meName })}</span>
-          <button className="btn primary" type="button" onClick={makeMine}>
+          <span>{t(lang, 'contribBar', { name: shared.owner || meName })}</span>
+          <button className="btn quiet" type="button" onClick={makeMine}>
             {t(lang, 'makeMine')}
           </button>
         </div>
@@ -593,7 +686,7 @@ export default function App() {
               </div>
             </div>
             <div className="panel-actions">
-              {!readOnly && (
+              {canEditP(sel) && (
                 <button className="btn" type="button" onClick={() => setForm({ mode: 'edit', id: sel.id })}>
                   {t(lang, 'edit')}
                 </button>
@@ -615,8 +708,18 @@ export default function App() {
                   {t(lang, 'myTree')}
                 </button>
               )}
-              {sel.id !== meId && !sel.placeholder && !readOnly && (
-                <button className="btn quiet" type="button" onClick={() => update((d) => ({ ...d, meId: sel.id }))}>
+              {sel.id !== meId && !sel.placeholder && (
+                <button
+                  className="btn quiet"
+                  type="button"
+                  onClick={() => {
+                    if (shared) {
+                      setSelf(shared.id, sel.id);
+                      setShared({ ...shared, self: sel.id });
+                      setFocusId(null);
+                    } else update((d) => ({ ...d, meId: sel.id }));
+                  }}
+                >
                   {t(lang, 'thisIsMe')}
                 </button>
               )}
@@ -664,12 +767,13 @@ export default function App() {
               ))}
             </div>}
             {needsAgeTip && !readOnly && <p className="tip">{t(lang, 'ageTip')}</p>}
-            {sel.id !== meId && !readOnly && (
+            {sel.id !== meId && (!shared || sel.by === contributor) && (
               <button
                 type="button"
                 className="btn danger-link"
                 onClick={() => {
                   if (confirm(t(lang, 'removeConfirm', { name: sel.name || t(lang, 'addName') }))) {
+                    if (linkId) addRemoved(linkId, [sel.id]);
                     update((d) => removePerson(d, sel.id));
                     setSelected(null);
                     if (focusId === sel.id) setFocusId(null);

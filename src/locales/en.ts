@@ -113,6 +113,7 @@ const en = {
   waNumberLabel: "WhatsApp number",
   waMessage: "{owner} has shared our family tree with you, {name}. Open it here:",
   badNumber: "Please enter a 10-digit mobile number.",
+  contribBar: "{name}'s family tree. Add your family and send it on WhatsApp: everyone sees the same tree.",
   camTip1: 'Face a window or a bright light',
   camTip2: 'Keep your face inside the circle',
   camTip3: 'Hold the phone at eye level',

@@ -10,6 +10,7 @@ export type Person = {
   photo?: string; // small jpeg data URL
   place?: string;
   placeholder?: boolean; // auto-created, name not given yet
+  by?: string; // in a shared tree: the relative's phone that added this person
   createdAt: number;
 };
 

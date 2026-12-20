@@ -2,6 +2,8 @@
 // Each tree has a public id (for the view link) and a secret edit key that only the owner's phone keeps.
 // Only a hash of the edit key is stored.
 
+import { mergeTrees } from './merge.mjs';
+
 const MAX_BYTES = 5_500_000; // Netlify functions accept about 6 MB per request
 const ID_RE = /^[a-z0-9]{12}$/;
 
@@ -29,7 +31,8 @@ async function readBody(req) {
   try {
     const body = JSON.parse(text);
     if (!isFamily(body.data)) return { error: json(400, { error: 'bad_tree' }) };
-    return { data: body.data, owner: String(body.owner || '').slice(0, 80) };
+    const removed = Array.isArray(body.removed) ? body.removed.filter((x) => typeof x === 'string').slice(0, 500) : [];
+    return { data: body.data, owner: String(body.owner || '').slice(0, 80), removed };
   } catch {
     return { error: json(400, { error: 'bad_json' }) };
   }
@@ -58,19 +61,38 @@ export async function handle(req, store) {
     return json(201, { id: newId, key });
   }
 
-  if ((req.method === 'PUT' || req.method === 'DELETE') && id) {
+  if (req.method === 'DELETE' && id) {
     const key = req.headers.get('x-edit-key') || '';
     const rec = await store.get(id, { type: 'json' });
     if (!rec) return json(404, { error: 'not_found' });
     if (!key || (await sha(key)) !== rec.keyHash) return json(403, { error: 'wrong_key' });
-    if (req.method === 'DELETE') {
-      await store.delete(id);
-      return json(200, { ok: true });
-    }
+    await store.delete(id);
+    return json(200, { ok: true });
+  }
+
+  // a change from the owner (edit key) or from a relative who opened the link (contributor id)
+  if (req.method === 'PUT' && id) {
+    const key = req.headers.get('x-edit-key') || '';
+    const by = req.headers.get('x-contributor') || '';
+    const self = req.headers.get('x-self') || '';
     const body = await readBody(req);
     if (body.error) return body.error;
-    await store.setJSON(id, { ...rec, data: body.data, owner: body.owner, updatedAt: Date.now() });
-    return json(200, { ok: true });
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const got = store.getWithMetadata ? await store.getWithMetadata(id, { type: 'json' }) : { data: await store.get(id, { type: 'json' }) };
+      const rec = got && got.data;
+      if (!rec) return json(404, { error: 'not_found' });
+      let owner = false;
+      if (key) {
+        if ((await sha(key)) !== rec.keyHash) return json(403, { error: 'wrong_key' });
+        owner = true;
+      } else if (!/^[a-z0-9]{16}$/.test(by)) return json(403, { error: 'no_contributor' });
+      const data = mergeTrees(rec.data, body.data, { owner, by: owner ? undefined : by, self, removed: body.removed });
+      const next = { ...rec, data, owner: owner ? body.owner || rec.owner : rec.owner, updatedAt: Date.now() };
+      const res = await store.setJSON(id, next, got.etag ? { onlyIfMatch: got.etag } : undefined);
+      if (!res || res.modified !== false) return json(200, { data, owner: next.owner, updatedAt: next.updatedAt });
+      // someone else saved at the same moment: read again and merge on top of theirs
+    }
+    return json(409, { error: 'busy' });
   }
 
   return json(405, { error: 'method' });

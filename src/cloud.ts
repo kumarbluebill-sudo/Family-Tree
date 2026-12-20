@@ -48,7 +48,26 @@ async function call(method: string, path: string, body?: unknown, key?: string) 
 }
 
 export const createShare = (data: FamilyData, owner: string): Promise<ShareInfo> => call('POST', '', { data, owner });
-export const updateShare = (s: ShareInfo, data: FamilyData, owner: string) => call('PUT', '/' + s.id, { data, owner }, s.key);
+export type Synced = { data: FamilyData; owner: string; updatedAt: number };
+/** owner's change: merged on the website with what relatives added; returns the merged tree */
+export const updateShare = (s: ShareInfo, data: FamilyData, owner: string, removed: string[]): Promise<Synced> =>
+  call('PUT', '/' + s.id, { data, owner, removed }, s.key);
+/** a relative's change through the link: they may add people and change only themselves and what they added */
+export async function contribute(id: string, data: FamilyData, self: string | undefined, removed: string[]): Promise<Synced> {
+  let r: Response;
+  try {
+    r = await fetch(API + '/' + id, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json', 'x-contributor': contributorId(), ...(self ? { 'x-self': self } : {}) },
+      body: JSON.stringify({ data, removed }),
+    });
+  } catch {
+    throw new CloudError('offline');
+  }
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new CloudError(j.error || 'failed');
+  return j;
+}
 export const stopShare = (s: ShareInfo) => call('DELETE', '/' + s.id, undefined, s.key);
 export const loadShare = (id: string): Promise<{ data: FamilyData; owner: string; updatedAt: number }> => call('GET', '/' + id);
 
@@ -78,3 +97,27 @@ export function waNumber(raw: string): string | null {
   if (d.length === 10) d = '91' + d;
   return d.length >= 11 && d.length <= 15 ? d : null;
 }
+
+/** a random id for this phone, so a relative can change the people they added */
+export function contributorId(): string {
+  let id = localStorage.getItem('vamshavali-contributor') || '';
+  if (!/^[a-z0-9]{16}$/.test(id)) {
+    const chars = 'abcdefghijklmnopqrstuvwxyz0123456789';
+    id = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => chars[b % 36]).join('');
+    localStorage.setItem('vamshavali-contributor', id);
+  }
+  return id;
+}
+/** who this phone is in a shared tree (chosen with "This is me") */
+export const getSelf = (linkId: string) => localStorage.getItem('vamshavali-self-' + linkId) || '';
+export const setSelf = (linkId: string, personId: string) => localStorage.setItem('vamshavali-self-' + linkId, personId);
+/** people removed on this phone, waiting to be removed on the website too */
+export const getRemoved = (linkId: string): string[] => {
+  try {
+    return JSON.parse(localStorage.getItem('vamshavali-removed-' + linkId) || '[]');
+  } catch {
+    return [];
+  }
+};
+export const addRemoved = (linkId: string, ids: string[]) => localStorage.setItem('vamshavali-removed-' + linkId, JSON.stringify([...new Set([...getRemoved(linkId), ...ids])]));
+export const clearRemoved = (linkId: string) => localStorage.removeItem('vamshavali-removed-' + linkId);
