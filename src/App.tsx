@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { LogoMark, Wordmark } from './Logo';
 import { toPng } from 'html-to-image';
 import type { FamilyData, Gender, Lang, Person } from './types';
 import { emptyFamily } from './types';
@@ -834,15 +835,9 @@ export default function App() {
 function Brand({ lang }: { lang: Lang }) {
   return (
     <div className="brand">
-      <svg width="34" height="34" viewBox="0 0 40 40" aria-hidden="true">
-        <circle cx="20" cy="15" r="13" fill="#5f9f47" />
-        <circle cx="12" cy="13" r="4" fill="#e0a526" />
-        <circle cx="27" cy="11" r="4" fill="#c8385c" />
-        <circle cx="21" cy="21" r="4" fill="#fafaf5" />
-        <path d="M18 27h4l1 11h-6z" fill="#6b4423" />
-      </svg>
+      <LogoMark size={40} />
       <div>
-        <strong>{t(lang, 'appName')}</strong>
+        <Wordmark />
         <span>{t(lang, 'appSub')}</span>
       </div>
     </div>

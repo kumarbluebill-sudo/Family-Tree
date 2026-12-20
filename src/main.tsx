@@ -27,12 +27,16 @@ import '@fontsource/noto-sans-gurmukhi/gurmukhi-800.css';
 import '@fontsource/noto-sans-oriya/oriya-400.css';
 import '@fontsource/noto-sans-oriya/oriya-600.css';
 import '@fontsource/noto-sans-oriya/oriya-800.css';
+import '@fontsource/cinzel/500.css';
+import '@fontsource/cinzel/700.css';
 import './index.css';
 import App from './App.tsx';
+import { Splash } from './Logo';
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <App />
+    <Splash />
   </StrictMode>,
 );
 

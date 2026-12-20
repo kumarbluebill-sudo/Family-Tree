@@ -6,6 +6,7 @@
 // on the spot with Web Audio, so it is free to use anywhere.
 import type { Family, Scene } from './scene';
 import { CARD_H, CARD_W } from './scene';
+import { TEAL, drawMark, drawWordmark, loadWordmarkFont } from './logo';
 import { AudioBufferSource, BufferTarget, CanvasSource, Mp4OutputFormat, Output, QUALITY_HIGH, QUALITY_MEDIUM, canEncodeAudio, canEncodeVideo } from 'mediabunny';
 
 export type VideoText = { title: string; subtitle: string; familyName: (f: Family) => string; madeWith: string };
@@ -98,6 +99,7 @@ export async function makeVideo(opts: {
   onProgress: (p: number) => void;
 }): Promise<{ blob: Blob; ext: string }> {
   const { layers, scene, text, music, fontFamily, only, onProgress } = opts;
+  await loadWordmarkFont();
   const canvas = document.createElement('canvas');
   canvas.width = W;
   canvas.height = H;
@@ -121,12 +123,13 @@ export async function makeVideo(opts: {
     return { cam: { x: (x0 + x1) / 2, y: (y0 + y1) / 2 + 40 / z, z }, box: [x0, y0, x1, y1] };
   };
 
-  type Seg = { kind: 'title' | 'move' | 'hold' | 'end'; dur: number; from?: Cam; to?: Cam; caption?: string; box?: [number, number, number, number]; badge?: string };
+  type Seg = { kind: 'intro' | 'title' | 'move' | 'hold' | 'end'; dur: number; from?: Cam; to?: Cam; caption?: string; box?: [number, number, number, number]; badge?: string };
   const families = only ? scene.families.filter((f) => f.id === only) : scene.families;
   const many = families.length > 1;
   const holdDur = !many ? 5.5 : families.length > 10 ? 1.7 : 2.4;
   const moveDur = families.length > 10 ? 1.1 : 1.4;
   const segs: Seg[] = [
+    { kind: 'intro', dur: 3.4 },
     { kind: 'title', dur: 2.6 },
     { kind: 'hold', dur: 2.4, from: fitAll, to: { ...fitAll, z: fitAll.z * 1.06 } },
   ];
@@ -387,11 +390,37 @@ export async function makeVideo(opts: {
     ctx.globalAlpha = 1;
   };
 
+  // the Vamshavali logo opening: ring, tree, family, then the name with a light sweep
+  const intro = (sec: number) => {
+    const g = ctx.createRadialGradient(W / 2, H * 0.4, 0, W / 2, H * 0.45, H * 0.75);
+    g.addColorStop(0, TEAL[0]);
+    g.addColorStop(1, TEAL[1]);
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H);
+    const zoom = 1 + sec * 0.012;
+    ctx.save();
+    ctx.translate(W / 2, H / 2);
+    ctx.scale(zoom, zoom);
+    ctx.translate(-W / 2, -H / 2);
+    drawMark(ctx, W / 2, H / 2 - 230, 430, Math.min(1, sec / 1.5));
+    drawWordmark(ctx, W / 2, H / 2 + 160, 94, Math.min(1, (sec - 1.0) / 1.1), (sec - 2.0) / 0.75);
+    ctx.restore();
+    const out = Math.max(0, (sec - 2.95) / 0.45);
+    if (out > 0) {
+      ctx.fillStyle = `rgba(23,50,59,${Math.min(1, out)})`;
+      ctx.fillRect(0, 0, W, H);
+    }
+  };
+
   const frameAt = (tsec: number) => {
     let acc = 0;
     for (const s of segs) {
       if (tsec < acc + s.dur || s === segs[segs.length - 1]) {
         const p = Math.min(1, Math.max(0, (tsec - acc) / s.dur));
+        if (s.kind === 'intro') {
+          intro(tsec - acc);
+          return;
+        }
         if (s.kind === 'title') {
           card(Math.min(1, p * 3), text.title, text.subtitle, tsec - acc);
           return;
@@ -401,7 +430,14 @@ export async function makeVideo(opts: {
         drawTree(cam, tsec);
         if (s.box) spotlight(cam, s.box, s.kind === 'move' ? Math.max(0, (p - 0.5) * 2) : 1);
         if (s.caption) caption(s.caption, s.kind === 'move' ? Math.min(1, Math.max(0, (p - 0.3) * 2)) : 1, s.badge);
-        if (s.kind === 'end') card(Math.min(1, Math.max(0, (p - 0.35) * 2.5)), text.title, text.madeWith, (tsec - acc) * 0.6);
+        if (s.kind === 'end') {
+          const a = Math.min(1, Math.max(0, (p - 0.35) * 2.5));
+          card(a, text.title, text.madeWith, (tsec - acc) * 0.6);
+          ctx.globalAlpha = a;
+          drawMark(ctx, W / 2, H - 400, 150, 1);
+          drawWordmark(ctx, W / 2, H - 250, 60, 1);
+          ctx.globalAlpha = 1;
+        }
         return;
       }
       acc += s.dur;
