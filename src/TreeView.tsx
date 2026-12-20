@@ -78,9 +78,10 @@ function TreeBack({ scene }: { scene: Scene }) {
     <svg className="art back" width={W} height={H} aria-hidden="true" style={{ ['--fly' as string]: `${W + 240}px` }}>
       <defs>
         <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#cfe7ee" />
-          <stop offset="0.5" stopColor="#eef5ea" />
-          <stop offset="1" stopColor="#fbf3dc" />
+          <stop offset="0" stopColor="#bfdbe6" />
+          <stop offset="0.45" stopColor="#eaf2ea" />
+          <stop offset="0.8" stopColor="#fbeed6" />
+          <stop offset="1" stopColor="#f9dfbd" />
         </linearGradient>
         <radialGradient id="sunglow">
           <stop offset="0" stopColor="#fff1c2" stopOpacity="0.95" />
@@ -128,46 +129,53 @@ function TreeBack({ scene }: { scene: Scene }) {
 
 /** The tree itself: crown, trunk, branches, leaves. It sways gently with the people on it. */
 function TreeBody({ scene }: { scene: Scene }) {
-  const { width: W, height: H, trunk } = scene;
-  const thirds = [0, 1, 2].map((k) => scene.canopy.filter((_, i) => i % 3 === k));
+  const { width: W, height: H, trunk, crown } = scene;
   return (
     <svg className="art body" width={W} height={H} aria-hidden="true">
       <defs>{BARK}</defs>
+      {/* banyan prop roots hang behind the crown edge down to the ground */}
+      {scene.props.map((d, i) => (
+        <path key={'pr' + i} d={d} fill="none" stroke="#7a4d29" strokeWidth={4} strokeLinecap="round" opacity={0.6} />
+      ))}
       {trunk && <path d={trunk.d} fill="url(#bark)" />}
-      {scene.crownBack.map((b, i) => (
-        <circle key={'k' + i} cx={b.cx} cy={b.cy} r={b.r} fill={b.fill} />
-      ))}
-      {thirds.map((list, k) => (
-        <g key={'t' + k} className={'rustle r' + k}>
-          {list.map((b, i) => (
-            <circle key={i} cx={b.cx} cy={b.cy} r={b.r} fill={b.fill} />
-          ))}
-        </g>
-      ))}
-      <g className="rustle r1">
+      {trunk?.grooves?.map((d, i) => <path key={'gv' + i} d={d} fill="none" stroke="#3e2512" strokeWidth={3} strokeLinecap="round" opacity={0.35} />)}
+      {/* one soft crown that frames the whole family */}
+      <g className="crown">
+        {scene.crownBack.map((b, i) => (
+          <circle key={'s' + i} cx={b.cx + 8} cy={b.cy + 12} r={b.r} fill="#b0d091" />
+        ))}
+        {scene.crownBack.map((b, i) => (
+          <circle key={'k' + i} cx={b.cx} cy={b.cy} r={b.r} fill={b.fill} />
+        ))}
+        {crown && <ellipse cx={crown.cx} cy={crown.cy} rx={crown.rx * 0.86} ry={crown.ry * 0.84} fill="#c6dfa9" />}
         {scene.crownLight.map((b, i) => (
-          <circle key={'h' + i} cx={b.cx} cy={b.cy} r={b.r} fill={b.fill} opacity={0.75} />
+          <circle key={'h' + i} cx={b.cx} cy={b.cy} r={b.r} fill={b.fill} opacity={0.8} />
         ))}
       </g>
-      {scene.glows.map((b, i) => (
-        <circle key={'gl' + i} cx={b.cx} cy={b.cy} r={b.r} fill={b.fill} opacity={0.45} />
-      ))}
-      {scene.boughs.map((b, i) => (
-        <g key={'bo' + i}>
-          <path d={b.d} fill="none" stroke="#5b391d" strokeWidth={b.w} strokeLinecap="round" />
-          <path d={b.d} fill="none" stroke="#8c5b31" strokeWidth={Math.max(2, b.w * 0.35)} strokeLinecap="round" opacity={0.7} />
-        </g>
-      ))}
       {scene.branches.map((b, i) =>
         b.ghost ? (
           <path key={'br' + i} className="ghost" d={b.d} fill="none" stroke="#8c5b31" strokeWidth={4} strokeDasharray="2 10" strokeLinecap="round" opacity={0.7} />
         ) : (
           <g key={'br' + i}>
             <path d={b.d} fill="none" stroke="#5b391d" strokeWidth={b.w} strokeLinecap="round" />
-            <path d={b.d} fill="none" stroke="#8c5b31" strokeWidth={Math.max(2, b.w * 0.35)} strokeLinecap="round" opacity={0.8} />
+            <path d={b.d} fill="none" stroke="#9a6a3c" strokeWidth={Math.max(2, b.w * 0.3)} strokeLinecap="round" opacity={0.7} />
           </g>
         ),
       )}
+      {/* each family on its own leafy cushion, swaying gently in the breeze */}
+      {scene.pods.map((p, i) => (
+        <g key={'pd' + i} className="pod" style={{ transformOrigin: `${p.ox}px ${p.oy}px`, animationDelay: `${-(i % 5) * 1.3}s`, animationDuration: `${5.5 + (i % 3)}s` }}>
+          {p.back.map((b, j) => (
+            <circle key={'b' + j} cx={b.cx} cy={b.cy} r={b.r} fill={b.fill} />
+          ))}
+          {p.front.map((b, j) => (
+            <circle key={'f' + j} cx={b.cx} cy={b.cy} r={b.r} fill={b.fill} opacity={0.9} />
+          ))}
+        </g>
+      ))}
+      {scene.glows.map((b, i) => (
+        <circle key={'gl' + i} cx={b.cx} cy={b.cy} r={b.r} fill={b.fill} opacity={0.5} />
+      ))}
       {scene.couples.map((c, i) => {
         const mx = (c.x1 + c.x2) / 2;
         if (c.ghost) return <path key={'cp' + i} className="ghost" d={`M${c.x1},${c.y} L${c.x2},${c.y}`} stroke="#8c5b31" strokeWidth={4} strokeDasharray="2 10" strokeLinecap="round" opacity={0.7} />;
@@ -187,12 +195,12 @@ function TreeBody({ scene }: { scene: Scene }) {
       })}
       {scene.leaves.map((l, i) => (
         <g key={'l' + i} transform={`translate(${l.x},${l.y}) rotate(${l.rot}) scale(${l.s})`}>
-          <path className={i % 3 === 0 ? 'flutter' : undefined} style={i % 3 === 0 ? { animationDelay: `${-(i % 7) * 0.6}s` } : undefined} d={LEAF} fill={l.fill} />
+          <path className={i % 4 === 0 ? 'flutter' : undefined} style={i % 4 === 0 ? { animationDelay: `${-(i % 7) * 0.6}s` } : undefined} d={LEAF} fill={l.fill} />
         </g>
       ))}
       {scene.flowers.map((f, i) => (
         <g key={'f' + i}>
-          <circle cx={f.x} cy={f.y} r={f.r} fill="#fff4f6" />
+          <circle cx={f.x} cy={f.y} r={f.r} fill="#fff6f2" />
           <circle cx={f.x} cy={f.y} r={f.r * 0.45} fill="#f0a72c" />
         </g>
       ))}

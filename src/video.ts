@@ -177,8 +177,17 @@ export async function makeVideo(opts: {
 
   const drawTree = (cam: Cam, t: number) => {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.fillStyle = scene.style === 'tree' ? '#dfeee0' : '#fafaf5';
-    ctx.fillRect(0, 0, W, H);
+    if (scene.style === 'tree') {
+      // continue the sky above and the grass below when the whole tree is in view
+      const mid = H / 2 + (groundY - cam.y) * cam.z;
+      ctx.fillStyle = '#bfdbe6';
+      ctx.fillRect(0, 0, W, H);
+      ctx.fillStyle = '#4f8c3c';
+      ctx.fillRect(0, Math.max(0, mid + 80 * cam.z), W, H);
+    } else {
+      ctx.fillStyle = '#fafaf5';
+      ctx.fillRect(0, 0, W, H);
+    }
     ctx.setTransform(cam.z, 0, 0, cam.z, W / 2 - cam.x * cam.z, H / 2 - cam.y * cam.z);
     if (!animated) {
       ctx.drawImage(layers.all, 0, 0, SW, SH);

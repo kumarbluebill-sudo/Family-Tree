@@ -27,6 +27,7 @@ function familiesOf(layout: Layout): Family[] {
 
 export type Branch = { d: string; w: number; ghost?: boolean };
 export type Blob = { cx: number; cy: number; r: number; fill: string };
+export type Pod = { ox: number; oy: number; back: Blob[]; front: Blob[] };
 export type Leaf = { x: number; y: number; rot: number; s: number; fill: string };
 export type Scene = {
   style: TreeStyle;
@@ -44,7 +45,11 @@ export type Scene = {
   crownBack: Blob[];
   crownLight: Blob[];
   glows: Blob[];
-  trunk?: { d: string; roots: string[]; groundY: number };
+  /** a leafy cushion behind each family (couple or single), swaying on its own */
+  pods: Pod[];
+  /** banyan prop roots hanging from the lowest branches */
+  props: string[];
+  trunk?: { d: string; roots: string[]; grooves?: string[]; groundY: number };
   canopy: Blob[];
   leaves: Leaf[];
   flowers: { x: number; y: number; r: number }[];
@@ -66,7 +71,6 @@ function rng(seed: string) {
   };
 }
 
-const GREENS = ['#4f8f3e', '#5f9f47', '#3f7c36', '#6aaa50', '#558f44'];
 const LEAF_GREENS = ['#7cb85d', '#5a9a44', '#91c46c', '#3f7c36', '#a6cf7a'];
 
 function rowsOf(people: { id: string; y: number }[], ascending: boolean) {
@@ -92,6 +96,8 @@ export function buildScene(layout: Layout, style: TreeStyle): Scene {
       crownBack: [],
       crownLight: [],
       glows: [],
+      pods: [],
+      props: [],
       canopy: [],
       leaves: [],
       flowers: [],
@@ -105,11 +111,11 @@ export function buildScene(layout: Layout, style: TreeStyle): Scene {
   // like a complete tree and a family of 50 simply grows a bigger crown.
   const W0 = layout.width;
   const H = layout.height;
-  const PAD_X = 150;
+  const PAD_X = 130;
   const PAD_TOP = 120;
   const PAD_BOTTOM = 120;
-  const crownW = Math.max(W0 + PAD_X * 2, 620);
-  const crownH = Math.max(H + PAD_TOP + PAD_BOTTOM, 480);
+  const crownW = Math.max(W0 + PAD_X * 2, 580);
+  const crownH = Math.max(H + PAD_TOP + PAD_BOTTOM, 460);
   const trunkVisible = Math.round(Math.min(320, Math.max(190, crownH * 0.36)));
   const GROUND_DEPTH = 190;
   const width = Math.round(Math.max(crownW + 160, 860));
@@ -162,87 +168,111 @@ export function buildScene(layout: Layout, style: TreeStyle): Scene {
     const rank = rankOf(u.y);
     branches.push({ d: `M${forkX},${forkY} C${forkX},${forkY - k} ${ux},${uy + k} ${ux},${uy}`, w: rank === 0 ? 26 : 16, ghost: u.members.every(isGhost) });
   }
-  // a few bare side boughs reaching into the crown, so a small family still has a branchy tree
-  const r0 = rng('crown:' + people.length + ':' + W0);
   const boughs: Branch[] = [];
-  const nBoughs = 4 + Math.min(4, Math.floor(crownW / 400));
-  for (let i = 0; i < nBoughs; i++) {
-    const side = i % 2 ? 1 : -1;
-    const ex = forkX + side * crown.rx * (0.38 + r0() * 0.42);
-    const ey = crown.cy + crown.ry * (-0.6 + (Math.floor(i / 2) / Math.max(1, nBoughs / 2 - 1)) * 0.85) + (r0() - 0.5) * 30;
-    const sx = forkX + side * 6;
-    const sy = forkY - 10 - r0() * 30;
-    boughs.push({ d: `M${sx},${sy} C${sx + side * 20},${sy - 90} ${ex - side * 80},${ey + 50} ${ex},${ey}`, w: 6 + r0() * 6 });
-  }
+  const r0 = rng('crown:' + people.length + ':' + W0);
 
-  const tw = Math.round(Math.min(120, Math.max(54, crownW * 0.075)));
+  // a broad banyan trunk with grooves
+  const tw = Math.round(Math.min(130, Math.max(60, crownW * 0.08)));
   const trunk = {
     groundY,
     d: [
-      `M${forkX - tw * 1.7},${groundY + 14}`,
-      `C${forkX - tw * 0.9},${groundY - 10} ${forkX - tw * 0.55},${groundY - 60} ${forkX - tw * 0.5},${groundY - 120}`,
-      `L${forkX - tw * 0.32},${forkY + 10}`,
-      `Q${forkX},${forkY - 30} ${forkX + tw * 0.32},${forkY + 10}`,
-      `L${forkX + tw * 0.5},${groundY - 120}`,
-      `C${forkX + tw * 0.55},${groundY - 60} ${forkX + tw * 0.9},${groundY - 10} ${forkX + tw * 1.7},${groundY + 14}`,
+      `M${forkX - tw * 1.9},${groundY + 16}`,
+      `C${forkX - tw * 1.0},${groundY - 8} ${forkX - tw * 0.62},${groundY - 50} ${forkX - tw * 0.56},${groundY - 120}`,
+      `L${forkX - tw * 0.36},${forkY + 14}`,
+      `Q${forkX},${forkY - 34} ${forkX + tw * 0.36},${forkY + 14}`,
+      `L${forkX + tw * 0.56},${groundY - 120}`,
+      `C${forkX + tw * 0.62},${groundY - 50} ${forkX + tw * 1.0},${groundY - 8} ${forkX + tw * 1.9},${groundY + 16}`,
       'Z',
     ].join(' '),
     roots: [-1, 1].flatMap((s) => [
-      `M${forkX + s * tw * 0.6},${groundY} C${forkX + s * tw * 1.4},${groundY + 30} ${forkX + s * tw * 2.4},${groundY + 20} ${forkX + s * tw * 3.2},${groundY + 60}`,
-      `M${forkX + s * tw * 0.3},${groundY + 6} C${forkX + s * tw * 0.8},${groundY + 60} ${forkX + s * tw * 1.2},${groundY + 80} ${forkX + s * tw * 1.1},${groundY + 120}`,
+      `M${forkX + s * tw * 0.7},${groundY + 2} C${forkX + s * tw * 1.5},${groundY + 26} ${forkX + s * tw * 2.5},${groundY + 18} ${forkX + s * tw * 3.3},${groundY + 52}`,
+      `M${forkX + s * tw * 0.3},${groundY + 8} C${forkX + s * tw * 0.8},${groundY + 56} ${forkX + s * tw * 1.2},${groundY + 74} ${forkX + s * tw * 1.1},${groundY + 110}`,
     ]),
+    grooves: [-0.22, 0.08, 0.3].map((k) => `M${forkX + tw * k},${groundY - 6} C${forkX + tw * (k * 0.8)},${(groundY + forkY) / 2} ${forkX + tw * (k * 0.5)},${forkY + 60} ${forkX + tw * k * 0.4},${forkY + 30}`),
   };
 
-  // the crown: a dark back layer, a main layer and light highlights, all bumps around one ellipse
+  // the crown: one soft, pale silhouette that frames the whole family
   const canopy: Blob[] = [];
   const crownBack: Blob[] = [];
   const crownLight: Blob[] = [];
   const perim = Math.PI * (3 * (crown.rx + crown.ry) - Math.sqrt((3 * crown.rx + crown.ry) * (crown.rx + 3 * crown.ry)));
-  const base = Math.min(150, Math.max(70, Math.min(crown.rx, crown.ry) * 0.34));
-  const INNER = ['#5f9f47', '#6aaa50', '#66a44c', '#5a9a44'];
-  const nBumps = Math.max(14, Math.round(perim / (base * 1.15)));
+  const base = Math.min(140, Math.max(66, Math.min(crown.rx, crown.ry) * 0.3));
+  const nBumps = Math.max(14, Math.round(perim / (base * 1.2)));
   for (let i = 0; i < nBumps; i++) {
-    const a = (i / nBumps) * Math.PI * 2 + r0() * 0.15;
-    const rr = base * (0.85 + r0() * 0.4);
-    const ex = crown.cx + Math.cos(a) * (crown.rx - rr * 0.55);
-    const ey = crown.cy + Math.sin(a) * (crown.ry - rr * 0.55);
-    crownBack.push({ cx: ex + 10, cy: ey + 14, r: rr * 1.04, fill: '#3b7334' });
-    canopy.push({ cx: ex, cy: ey, r: rr, fill: GREENS[i % GREENS.length] });
-    if (Math.sin(a) < 0.1 && Math.cos(a) < 0.6) crownLight.push({ cx: ex - rr * 0.22, cy: ey - rr * 0.25, r: rr * 0.55, fill: '#8cc266' });
+    const a = (i / nBumps) * Math.PI * 2 + r0() * 0.12;
+    const rr = base * (0.85 + r0() * 0.35);
+    const ex = crown.cx + Math.cos(a) * (crown.rx - rr * 0.6);
+    const ey = crown.cy + Math.sin(a) * (crown.ry - rr * 0.6);
+    crownBack.push({ cx: ex, cy: ey, r: rr, fill: '#c6dfa9' });
+    if (Math.sin(a) < 0) crownLight.push({ cx: ex - rr * 0.15, cy: ey - rr * 0.18, r: rr * 0.7, fill: '#d9eac2' });
   }
-  // fill the middle
-  const cols = Math.max(1, Math.round(crownW / (base * 1.6)));
-  const rowsN = Math.max(1, Math.round(crownH / (base * 1.5)));
-  for (let i = 0; i < cols; i++)
-    for (let j = 0; j < rowsN; j++) {
-      const x = crown.cx - crown.rx * 0.7 + (cols === 1 ? crown.rx * 0.7 : (i / (cols - 1)) * crown.rx * 1.4);
-      const y = crown.cy - crown.ry * 0.62 + (rowsN === 1 ? crown.ry * 0.62 : (j / (rowsN - 1)) * crown.ry * 1.24);
-      const nx = (x - crown.cx) / crown.rx;
-      const ny = (y - crown.cy) / crown.ry;
-      if (nx * nx + ny * ny > 0.62) continue;
-      canopy.push({ cx: x + (r0() - 0.5) * 30, cy: y + (r0() - 0.5) * 30, r: base * (1.05 + r0() * 0.3), fill: INNER[(i + j) % INNER.length] });
-    }
+  canopy.push({ cx: crown.cx, cy: crown.cy, r: 0, fill: '#cfe3b4' }); // core: drawn as an ellipse
 
-  // leaves along the edge, flowers inside, soft light patches behind each person
+  // each family sits on its own leafy cushion
+  const pods: Pod[] = [];
   const leaves: Leaf[] = [];
-  const flowers: { x: number; y: number; r: number }[] = [];
-  const nLeaves = Math.round(perim / 34);
-  for (let i = 0; i < nLeaves; i++) {
-    const a = r0() * Math.PI * 2;
-    const d = 0.93 + r0() * 0.14;
-    leaves.push({ x: crown.cx + Math.cos(a) * crown.rx * d, y: crown.cy + Math.sin(a) * crown.ry * d, rot: r0() * 360, s: 0.9 + r0() * 0.9, fill: LEAF_GREENS[Math.floor(r0() * LEAF_GREENS.length)] });
+  for (const u of layout.units) {
+    if (u.members.every(isGhost)) continue;
+    const r = rng('pod:' + u.id);
+    const x0 = offX + u.x;
+    const y0 = flipTop(u.y);
+    const cy = y0 + 64;
+    const n = Math.max(2, Math.ceil(u.w / 95) + 1);
+    const back: Blob[] = [];
+    const front: Blob[] = [];
+    for (let i = 0; i < n; i++) {
+      const cx = x0 + (n === 1 ? u.w / 2 : (i / (n - 1)) * u.w);
+      back.push({ cx: cx + (r() - 0.5) * 20, cy: cy + (r() - 0.5) * 24, r: 92 + r() * 26, fill: i % 2 ? '#76b35d' : '#6aa954' });
+      front.push({ cx: cx + (r() - 0.5) * 30, cy: cy - 18 + (r() - 0.5) * 20, r: 64 + r() * 22, fill: i % 2 ? '#8cc472' : '#97ca7c' });
+    }
+    pods.push({ ox: x0 + u.w / 2, oy: cy + 110, back, front });
+    const nl = 6 + n * 3;
+    for (let i = 0; i < nl; i++) {
+      const t = r();
+      const side = r() < 0.5 ? -1 : 1;
+      leaves.push({
+        x: x0 + t * u.w + side * (40 + r() * 70) * (t < 0.15 || t > 0.85 ? 1.4 : 0.6),
+        y: cy + (r() - 0.5) * 220,
+        rot: r() * 360,
+        s: 0.9 + r() * 0.8,
+        fill: LEAF_GREENS[Math.floor(r() * LEAF_GREENS.length)],
+      });
+    }
   }
-  const nFlowers = Math.round((crownW * crownH) / 26000);
-  for (let i = 0; i < nFlowers; i++) {
+  // leaves along the crown's edge
+  const nEdge = Math.round(perim / 60);
+  for (let i = 0; i < nEdge; i++) {
     const a = r0() * Math.PI * 2;
-    const d = Math.sqrt(r0()) * 0.9;
+    const d = 0.96 + r0() * 0.1;
+    leaves.push({ x: crown.cx + Math.cos(a) * crown.rx * d, y: crown.cy + Math.sin(a) * crown.ry * d, rot: r0() * 360, s: 0.8 + r0() * 0.7, fill: ['#a6cf7a', '#91c46c', '#7cb85d'][i % 3] });
+  }
+  // a few blossoms on the crown, away from people
+  const flowers: { x: number; y: number; r: number }[] = [];
+  const nFlowers = Math.round((crownW * crownH) / 60000) + 3;
+  for (let i = 0; i < nFlowers * 2 && flowers.length < nFlowers; i++) {
+    const a = r0() * Math.PI * 2;
+    const d = 0.55 + Math.sqrt(r0()) * 0.38;
     const x = crown.cx + Math.cos(a) * crown.rx * d;
     const y = crown.cy + Math.sin(a) * crown.ry * d;
-    // keep flowers off the people
-    if (people.some((p) => x > p.x - 10 && x < p.x + CARD_W + 10 && y > p.y - 10 && y < p.y + CARD_H + 10)) continue;
-    flowers.push({ x, y, r: 5 + r0() * 4 });
+    if (people.some((p) => x > p.x - 40 && x < p.x + CARD_W + 40 && y > p.y - 30 && y < p.y + CARD_H + 20)) continue;
+    flowers.push({ x, y, r: 5 + r0() * 3 });
   }
-  const glows: Blob[] = people.filter((p) => !isGhost(p.id)).map((p) => ({ cx: p.x + CARD_W / 2, cy: p.y + 62, r: 82, fill: '#b5db93' }));
+  // banyan prop roots: thin roots hanging from the lower crown down to the ground
+  const props: string[] = [];
+  const crownBottom = crown.cy + crown.ry * 0.78;
+  const nProps = Math.min(4, 2 + Math.floor(crownW / 600));
+  for (let i = 0; i < nProps; i++) {
+    const side = i % 2 ? 1 : -1;
+    const k = 1.5 + Math.floor(i / 2) * 1.1 + r0() * 0.3;
+    const x = forkX + side * tw * k;
+    if (Math.abs(x - forkX) > crown.rx * 0.8) continue;
+    const nx = (x - crown.cx) / crown.rx;
+    const yTop = crown.cy + crown.ry * Math.sqrt(Math.max(0, 1 - nx * nx)) * 0.82;
+    const yEnd = groundY + 6 + r0() * 14;
+    const wob = (r0() - 0.5) * 18;
+    props.push(`M${x},${Math.min(yTop, crownBottom)} C${x + wob},${yTop + (yEnd - yTop) * 0.4} ${x - wob},${yTop + (yEnd - yTop) * 0.7} ${x + wob * 0.4},${yEnd}`);
+  }
+  const glows: Blob[] = people.filter((p) => !isGhost(p.id)).map((p) => ({ cx: p.x + CARD_W / 2, cy: p.y + 52, r: 70, fill: '#f6fbef' }));
 
   return {
     style,
@@ -260,6 +290,8 @@ export function buildScene(layout: Layout, style: TreeStyle): Scene {
     canopy,
     crownLight,
     glows,
+    pods,
+    props,
     leaves,
     flowers,
     rows: rowsOf(people.filter((p) => !isGhost(p.id)), false),
