@@ -47,8 +47,14 @@ export type Scene = {
   glows: Blob[];
   /** a leafy cushion behind each family (couple or single), swaying on its own */
   pods: Pod[];
-  /** banyan prop roots hanging from the lowest branches */
-  props: string[];
+  /** banyan aerial roots (vizhuthu) hanging from the crown; pillars reach the ground */
+  props: { d: string; w: number; pillar: boolean; x: number }[];
+  /** the big limbs spreading from the trunk under the crown */
+  limbs: Branch[];
+  /** a hazy far layer of leaves behind the crown, for depth */
+  haze: Blob[];
+  /** little flowers in the grass */
+  meadow: { x: number; y: number; r: number; c: string }[];
   trunk?: { d: string; roots: string[]; grooves?: string[]; groundY: number };
   canopy: Blob[];
   leaves: Leaf[];
@@ -98,6 +104,9 @@ export function buildScene(layout: Layout, style: TreeStyle): Scene {
       glows: [],
       pods: [],
       props: [],
+      limbs: [],
+      haze: [],
+      meadow: [],
       canopy: [],
       leaves: [],
       flowers: [],
@@ -106,42 +115,56 @@ export function buildScene(layout: Layout, style: TreeStyle): Scene {
     };
   }
 
-  // ---------------- illustrated tree ----------------
-  // One full, round crown is drawn around everybody, so a family of 2 looks
-  // like a complete tree and a family of 50 simply grows a bigger crown.
+  // ---------------- illustrated tree: a banyan (aalamaram) ----------------
+  // One wide umbrella crown is drawn around everybody, on a short thick trunk,
+  // with aerial roots hanging down to the grass. A family of 2 gets a complete
+  // small banyan; a family of 50 simply grows a wider crown.
   const W0 = layout.width;
   const H = layout.height;
-  const PAD_X = 130;
-  const PAD_TOP = 120;
-  const PAD_BOTTOM = 120;
-  const crownW = Math.max(W0 + PAD_X * 2, 580);
-  const crownH = Math.max(H + PAD_TOP + PAD_BOTTOM, 460);
-  const trunkVisible = Math.round(Math.min(320, Math.max(190, crownH * 0.36)));
-  const GROUND_DEPTH = 190;
-  const width = Math.round(Math.max(crownW + 160, 860));
-  // room for the title ribbon and the people count, above the crown's outer bumps
-  let top = Math.round(160 + Math.min(150, Math.max(70, Math.min(crownW, crownH) * 0.17)) * 0.6);
+  const PAD_X = 170;
+  const PAD_TOP = 130;
+  const PAD_BOTTOM = 96;
+  const crownW = Math.max(W0 + PAD_X * 2, 980);
+  const crownH = Math.max(H + PAD_TOP + PAD_BOTTOM, 520);
+  const trunkVisible = Math.round(Math.min(430, Math.max(280, crownW * 0.2)));
+  const GROUND_DEPTH = 230;
+  const width = Math.round(Math.max(crownW + 200, 1080));
+  let top = 190;
   let height = top + crownH + trunkVisible + GROUND_DEPTH;
-  const minH = Math.round(width * 1.08); // keep a pleasant portrait shape for sharing
+  const minH = Math.round(width * 1.12); // a pleasant portrait shape for sharing
   if (height < minH) {
-    // small trees get a tall, portrait picture; very wide families keep only a little extra sky
-    const extra = Math.min(minH - height, 260);
+    const extra = Math.min(minH - height, 280);
     top += extra;
     height += extra;
   }
-  const crown = { cx: width / 2, cy: top + crownH / 2, rx: crownW / 2, ry: crownH / 2 };
+  const cx = width / 2;
+  const crown = { cx, cy: top + crownH / 2, rx: crownW / 2, ry: crownH / 2 };
+  const crownTop = top;
+  const crownBottom = top + crownH;
   const offX = (width - W0) / 2;
   const cardsTop = top + PAD_TOP + (crownH - PAD_TOP - PAD_BOTTOM - H) / 2;
   const flipTop = (y: number) => cardsTop + H - y - CARD_H; // ancestors go to the bottom
 
   const people = layout.people.map((p) => ({ id: p.id, x: offX + p.x, y: flipTop(p.y) }));
   const pos = new Map(people.map((p) => [p.id, p]));
+  const groundY = crownBottom + trunkVisible;
+
+  // the crown's outline: a broad dome on top, an almost flat underside (like a banyan)
+  const topAt = (x: number) => {
+    const n = Math.min(1, Math.abs((x - cx) / crown.rx));
+    // flat-ish top, sides sloping down like an umbrella
+    return crownTop + crownH * 0.6 * Math.pow(n, 2.2);
+  };
+  const bottomAt = (x: number) => {
+    const n = Math.min(1, Math.abs((x - cx) / crown.rx));
+    return crownBottom - crownH * 0.16 * n * n;
+  };
 
   // generation rank of each unit row (0 = oldest)
   const rowYs = [...new Set(layout.units.map((u) => Math.round(u.y)))].sort((a, b) => a - b);
   const rankOf = (y: number) => rowYs.indexOf(Math.round(y));
   const unitById = new Map(layout.units.map((u) => [u.id, u]));
-  const widthFor = (rank: number) => Math.max(6, 20 - rank * 4);
+  const widthFor = (rank: number) => Math.max(5, 14 - rank * 3);
 
   const branches: Branch[] = [];
   for (const l of layout.links) {
@@ -155,133 +178,145 @@ export function buildScene(layout: Layout, style: TreeStyle): Scene {
     branches.push({ d: `M${sx},${sy} C${sx},${sy - k} ${tx},${ty + k} ${tx},${ty}`, w: widthFor(rankOf(u.y)), ghost: l.ghost });
   }
 
-  // trunk rises from the ground and forks to every family that has no parents shown
-  const forkX = width / 2;
-  const forkY = cardsTop + H + 26;
-  const groundY = top + crownH + trunkVisible;
+  // the trunk rises from the grass into the crown and forks to the oldest families
+  const tw = Math.round(Math.min(230, Math.max(110, crownW * 0.1)));
+  const forkX = cx;
+  const forkY = crownBottom - 40;
   const hasParent = new Set(layout.links.map((l) => l.childId));
   const rootUnits = layout.units.filter((u) => !u.members.some((m) => hasParent.has(m)));
   for (const u of rootUnits) {
     const ux = offX + u.x + u.w / 2;
     const uy = flipTop(u.y) + LINK_Y;
     const k = (forkY - uy) * 0.5;
-    const rank = rankOf(u.y);
-    branches.push({ d: `M${forkX},${forkY} C${forkX},${forkY - k} ${ux},${uy + k} ${ux},${uy}`, w: rank === 0 ? 26 : 16, ghost: u.members.every(isGhost) });
+    branches.push({ d: `M${forkX},${forkY} C${forkX},${forkY - k} ${ux},${uy + k} ${ux},${uy}`, w: rankOf(u.y) === 0 ? 18 : 12, ghost: u.members.every(isGhost) });
   }
   const boughs: Branch[] = [];
-  const r0 = rng('crown:' + people.length + ':' + W0);
+  const r0 = rng('banyan:' + people.length + ':' + W0);
 
-  // a broad banyan trunk with grooves
-  const tw = Math.round(Math.min(130, Math.max(60, crownW * 0.08)));
   const trunk = {
     groundY,
     d: [
-      `M${forkX - tw * 1.9},${groundY + 16}`,
-      `C${forkX - tw * 1.0},${groundY - 8} ${forkX - tw * 0.62},${groundY - 50} ${forkX - tw * 0.56},${groundY - 120}`,
-      `L${forkX - tw * 0.36},${forkY + 14}`,
-      `Q${forkX},${forkY - 34} ${forkX + tw * 0.36},${forkY + 14}`,
-      `L${forkX + tw * 0.56},${groundY - 120}`,
-      `C${forkX + tw * 0.62},${groundY - 50} ${forkX + tw * 1.0},${groundY - 8} ${forkX + tw * 1.9},${groundY + 16}`,
+      `M${forkX - tw * 1.35},${groundY + 14}`,
+      `C${forkX - tw * 0.8},${groundY - 6} ${forkX - tw * 0.58},${groundY - 60} ${forkX - tw * 0.52},${groundY - trunkVisible * 0.45}`,
+      `C${forkX - tw * 0.48},${forkY + 60} ${forkX - tw * 0.62},${forkY + 10} ${forkX - tw * 0.9},${forkY - 30}`,
+      `L${forkX + tw * 0.9},${forkY - 30}`,
+      `C${forkX + tw * 0.62},${forkY + 10} ${forkX + tw * 0.48},${forkY + 60} ${forkX + tw * 0.52},${groundY - trunkVisible * 0.45}`,
+      `C${forkX + tw * 0.58},${groundY - 60} ${forkX + tw * 0.8},${groundY - 6} ${forkX + tw * 1.35},${groundY + 14}`,
       'Z',
     ].join(' '),
     roots: [-1, 1].flatMap((s) => [
-      `M${forkX + s * tw * 0.7},${groundY + 2} C${forkX + s * tw * 1.5},${groundY + 26} ${forkX + s * tw * 2.5},${groundY + 18} ${forkX + s * tw * 3.3},${groundY + 52}`,
-      `M${forkX + s * tw * 0.3},${groundY + 8} C${forkX + s * tw * 0.8},${groundY + 56} ${forkX + s * tw * 1.2},${groundY + 74} ${forkX + s * tw * 1.1},${groundY + 110}`,
+      `M${forkX + s * tw * 0.8},${groundY + 4} C${forkX + s * tw * 1.4},${groundY + 24} ${forkX + s * tw * 2.1},${groundY + 20} ${forkX + s * tw * 2.7},${groundY + 46}`,
+      `M${forkX + s * tw * 0.35},${groundY + 10} C${forkX + s * tw * 0.7},${groundY + 50} ${forkX + s * tw * 1.0},${groundY + 66} ${forkX + s * tw * 0.95},${groundY + 98}`,
     ]),
-    grooves: [-0.22, 0.08, 0.3].map((k) => `M${forkX + tw * k},${groundY - 6} C${forkX + tw * (k * 0.8)},${(groundY + forkY) / 2} ${forkX + tw * (k * 0.5)},${forkY + 60} ${forkX + tw * k * 0.4},${forkY + 30}`),
+    grooves: [-0.3, -0.08, 0.14, 0.34].map(
+      (k) => `M${forkX + tw * k * 1.2},${groundY - 4} C${forkX + tw * k},${groundY - trunkVisible * 0.4} ${forkX + tw * k * 0.9},${forkY + 70} ${forkX + tw * k * 1.4},${forkY + 6}`,
+    ),
   };
 
-  // the crown: one soft, pale silhouette that frames the whole family
-  const canopy: Blob[] = [];
-  const crownBack: Blob[] = [];
-  const crownLight: Blob[] = [];
-  const perim = Math.PI * (3 * (crown.rx + crown.ry) - Math.sqrt((3 * crown.rx + crown.ry) * (crown.rx + 3 * crown.ry)));
-  const base = Math.min(140, Math.max(66, Math.min(crown.rx, crown.ry) * 0.3));
-  const nBumps = Math.max(14, Math.round(perim / (base * 1.2)));
-  for (let i = 0; i < nBumps; i++) {
-    const a = (i / nBumps) * Math.PI * 2 + r0() * 0.12;
-    const rr = base * (0.85 + r0() * 0.35);
-    const ex = crown.cx + Math.cos(a) * (crown.rx - rr * 0.6);
-    const ey = crown.cy + Math.sin(a) * (crown.ry - rr * 0.6);
-    void ex; void ey; void rr;
+  // big limbs spreading sideways under the crown, from which the aerial roots drop
+  const limbs: Branch[] = [];
+  for (const s of [-1, 1]) {
+    for (const [reach, lift, w] of [
+      [0.78, 0.1, tw * 0.34],
+      [0.55, 0.2, tw * 0.26],
+      [0.32, 0.34, tw * 0.22],
+    ] as [number, number, number][]) {
+      const ex = cx + s * crown.rx * reach;
+      const ey = bottomAt(ex) - crownH * lift * 0.5 - 10;
+      const sx = forkX + s * tw * 0.3;
+      const sy = forkY - 10;
+      limbs.push({ d: `M${sx},${sy} C${sx + s * crown.rx * reach * 0.35},${sy + 16} ${ex - s * crown.rx * reach * 0.3},${ey + 30} ${ex},${ey}`, w });
+    }
   }
 
-  // each family sits on its own leafy cushion
-  const pods: Pod[] = [];
-  const leaves: Leaf[] = [];
-  for (const u of layout.units) {
-    if (u.members.every(isGhost)) continue;
-    const r = rng('pod:' + u.id);
-    const x0 = offX + u.x;
-    const y0 = flipTop(u.y);
-    const cy = y0 + 64;
-    const n = Math.max(2, Math.ceil(u.w / 95) + 1);
-    const back: Blob[] = [];
-    const front: Blob[] = [];
-    // like the first design: a clump of round, shaded leaf balls around every person
-    const members = u.members.filter((m) => !isGhost(m));
-    for (const m of members) {
-      const pp = pos.get(m)!;
-      const mx = pp.x + CARD_W / 2;
-      const rr = rng('leaf:' + m);
-      for (let i = 0; i < 4; i++) {
-        const bx = mx + (rr() - 0.5) * 130;
-        const by = cy + 6 + (rr() - 0.5) * 96;
-        const br = 72 + rr() * 44;
-        back.push({ cx: bx + 9, cy: by + 13, r: br * 1.06, fill: '#2f6a2e' });
-        front.push({ cx: bx, cy: by, r: br, fill: `url(#lb${(i + m.length) % 3})` });
-      }
-    }
-    pods.push({ ox: x0 + u.w / 2, oy: cy + 110, back, front });
-    const nl = 6 + n * 3;
-    for (let i = 0; i < nl; i++) {
-      const t = r();
-      const side = r() < 0.5 ? -1 : 1;
-      leaves.push({
-        x: x0 + t * u.w + side * (40 + r() * 70) * (t < 0.15 || t > 0.85 ? 1.4 : 0.6),
-        y: cy + (r() - 0.5) * 220,
-        rot: r() * 360,
-        s: 0.9 + r() * 0.8,
-        fill: LEAF_GREENS[Math.floor(r() * LEAF_GREENS.length)],
-      });
-    }
+  // the crown: many round leaf masses in three shades for a full, rounded, 3D look
+  const crownBack: Blob[] = []; // darkest, the whole silhouette
+  const canopy: Blob[] = []; // middle shade
+  const crownLight: Blob[] = []; // sunlit tops
+  const haze: Blob[] = []; // far, pale leaves behind the crown
+  const inside = (x: number, y: number) => y > topAt(x) && y < bottomAt(x) && Math.abs(x - cx) < crown.rx;
+  const base = Math.min(96, Math.max(56, crownW / 19));
+  // outline along the dome
+  const nTop = Math.max(18, Math.round((crownW * 1.25) / (base * 0.9)));
+  for (let i = 0; i <= nTop; i++) {
+    const x = cx - crown.rx + (crownW * i) / nTop;
+    const rr = base * (0.75 + r0() * 0.4);
+    crownBack.push({ cx: x + (r0() - 0.5) * base * 0.2, cy: topAt(x) + rr * 0.55, r: rr, fill: '' });
   }
-  // leaves along the crown's edge
-  const nEdge = 0;
+  // the underside: a row of smaller lumps
+  const nBot = Math.max(14, Math.round(crownW / (base * 0.7)));
+  for (let i = 0; i <= nBot; i++) {
+    const x = cx - crown.rx * 0.97 + (crownW * 0.97 * i) / nBot;
+    const rr = base * (0.5 + r0() * 0.25);
+    crownBack.push({ cx: x, cy: bottomAt(x) - rr * 0.55, r: rr, fill: '' });
+  }
+  // fill the inside
+  const area = crownW * crownH * 0.78;
+  const nFill = Math.round(area / (base * base * 0.75));
+  for (let i = 0, n = 0; i < nFill * 6 && n < nFill; i++) {
+    const x = cx - crown.rx + r0() * crownW;
+    const y = crownTop + r0() * crownH;
+    if (!inside(x, y)) continue;
+    crownBack.push({ cx: x, cy: y, r: base * (0.75 + r0() * 0.45), fill: '' });
+    n++;
+  }
+  // middle shade: the upper three quarters, a little smaller and lifted
+  for (const b of crownBack) {
+    const depth = (b.cy - crownTop) / crownH;
+    if (depth < 0.82) canopy.push({ cx: b.cx - b.r * 0.06, cy: b.cy - b.r * 0.12, r: b.r * 0.84, fill: '' });
+    if (depth < 0.45 && b.r > base * 0.85) crownLight.push({ cx: b.cx - b.r * 0.18, cy: b.cy - b.r * 0.26, r: b.r * 0.46, fill: '' });
+  }
+  for (let i = 0; i <= nTop; i += 2) {
+    const x = cx - crown.rx * 1.02 + (crownW * 1.04 * i) / nTop;
+    haze.push({ cx: x, cy: topAt(Math.max(cx - crown.rx, Math.min(cx + crown.rx, x))) + base * 0.3 - 14, r: base * (0.9 + r0() * 0.3), fill: '' });
+  }
+
+  // leaves scattered on the crown's edge so it never looks cut out
+  const leaves: Leaf[] = [];
+  const nEdge = Math.round(crownW / 22);
   for (let i = 0; i < nEdge; i++) {
-    const a = r0() * Math.PI * 2;
-    const d = 0.96 + r0() * 0.1;
-    leaves.push({ x: crown.cx + Math.cos(a) * crown.rx * d, y: crown.cy + Math.sin(a) * crown.ry * d, rot: r0() * 360, s: 0.8 + r0() * 0.7, fill: ['#a6cf7a', '#91c46c', '#7cb85d'][i % 3] });
+    const x = cx - crown.rx * 1.02 + r0() * crownW * 1.04;
+    const onTop = r0() < 0.72;
+    const y = onTop ? topAt(Math.max(cx - crown.rx, Math.min(cx + crown.rx, x))) + (r0() - 0.3) * 40 : bottomAt(x) - r0() * 30;
+    leaves.push({ x, y, rot: r0() * 360, s: 0.9 + r0() * 0.9, fill: LEAF_GREENS[Math.floor(r0() * LEAF_GREENS.length)] });
   }
   // a few blossoms on the crown, away from people
   const flowers: { x: number; y: number; r: number }[] = [];
-  const nFlowers = Math.round((crownW * crownH) / 60000) + 3;
-  for (let i = 0; i < nFlowers * 12 && flowers.length < nFlowers; i++) {
-    const a = r0() * Math.PI * 2;
-    const d = 0.55 + Math.sqrt(r0()) * 0.38;
-    const x = crown.cx + Math.cos(a) * crown.rx * d;
-    const y = crown.cy + Math.sin(a) * crown.ry * d;
-    if (people.some((p) => x > p.x - 40 && x < p.x + CARD_W + 40 && y > p.y - 30 && y < p.y + CARD_H + 20)) continue;
-    // blossoms only sit on the leaves
-    if (!pods.some((pd) => pd.front.some((b) => (b.cx - x) ** 2 + (b.cy - y) ** 2 < (b.r * 0.85) ** 2))) continue;
+  const nFlowers = Math.round((crownW * crownH) / 50000) + 4;
+  for (let i = 0; i < nFlowers * 14 && flowers.length < nFlowers; i++) {
+    const x = cx - crown.rx + r0() * crownW;
+    const y = crownTop + r0() * crownH;
+    if (!inside(x, y) || y > bottomAt(x) - 40) continue;
+    if (people.some((p) => x > p.x - 40 && x < p.x + CARD_W + 40 && y > p.y - 30 && y < p.y + CARD_H + 30)) continue;
     flowers.push({ x, y, r: 5 + r0() * 3 });
   }
-  // banyan prop roots: thin roots hanging from the lower crown down to the ground
-  const props: string[] = [];
-  const crownBottom = crown.cy + crown.ry * 0.78;
-  const nProps = 0;
-  for (let i = 0; i < nProps; i++) {
-    const side = i % 2 ? 1 : -1;
-    const k = 1.5 + Math.floor(i / 2) * 1.1 + r0() * 0.3;
-    const x = forkX + side * tw * k;
-    if (Math.abs(x - forkX) > crown.rx * 0.8) continue;
-    const nx = (x - crown.cx) / crown.rx;
-    const yTop = crown.cy + crown.ry * Math.sqrt(Math.max(0, 1 - nx * nx)) * 0.82;
-    const yEnd = groundY + 6 + r0() * 14;
-    const wob = (r0() - 0.5) * 18;
-    props.push(`M${x},${Math.min(yTop, crownBottom)} C${x + wob},${yTop + (yEnd - yTop) * 0.4} ${x - wob},${yTop + (yEnd - yTop) * 0.7} ${x + wob * 0.4},${yEnd}`);
+
+  // aerial roots: thin ones hang part of the way, thicker pillar roots reach the grass
+  const props: { d: string; w: number; pillar: boolean; x: number }[] = [];
+  const nRoots = Math.max(12, Math.round(crownW / 52));
+  for (let i = 0; i < nRoots; i++) {
+    const x = cx - crown.rx * 0.9 + (crownW * 0.9 * (i + r0() * 0.6)) / nRoots;
+    if (Math.abs(x - cx) < tw * 1.05) continue;
+    const yTop = bottomAt(x) - 30;
+    const pillar = i % 5 === 2 && Math.abs(x - cx) > tw * 1.6;
+    const yEnd = pillar ? groundY + 8 + r0() * 12 : yTop + (groundY - yTop) * (0.35 + r0() * 0.5);
+    const wob = (r0() - 0.5) * 16;
+    props.push({
+      d: `M${x},${yTop} C${x + wob},${yTop + (yEnd - yTop) * 0.4} ${x - wob},${yTop + (yEnd - yTop) * 0.75} ${x + wob * 0.3},${yEnd}`,
+      w: pillar ? 9 + r0() * 6 : 2 + r0() * 2.2,
+      pillar,
+      x,
+    });
   }
-  const glows: Blob[] = people.filter((p) => !isGhost(p.id)).map((p) => ({ cx: p.x + CARD_W / 2, cy: p.y + 52, r: 70, fill: '#f6fbef' }));
+
+  // little flowers in the grass, in many colours
+  const meadow: { x: number; y: number; r: number; c: string }[] = [];
+  const colours = ['#f06d97', '#f3c04f', '#ffffff', '#a978e0', '#ff9a52', '#e94b4b', '#f7a8c8'];
+  const nMeadow = Math.round(width / 26);
+  for (let i = 0; i < nMeadow; i++) {
+    meadow.push({ x: 20 + r0() * (width - 40), y: groundY + 40 + r0() * (GROUND_DEPTH - 60), r: 4 + r0() * 4, c: colours[Math.floor(r0() * colours.length)] });
+  }
+  const glows: Blob[] = people.filter((p) => !isGhost(p.id)).map((p) => ({ cx: p.x + CARD_W / 2, cy: p.y + 52, r: 76, fill: '#f6fbef' }));
 
   return {
     style,
@@ -299,8 +334,11 @@ export function buildScene(layout: Layout, style: TreeStyle): Scene {
     canopy,
     crownLight,
     glows,
-    pods,
+    pods: [],
     props,
+    limbs,
+    haze,
+    meadow,
     leaves,
     flowers,
     rows: rowsOf(people.filter((p) => !isGhost(p.id)), false),

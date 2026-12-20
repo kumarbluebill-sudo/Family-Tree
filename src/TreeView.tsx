@@ -127,6 +127,22 @@ function TreeBack({ scene }: { scene: Scene }) {
           </g>
         </g>
       ))}
+      {scene.crown &&
+        [0, 1, 2, 3, 4].map((i) => {
+          const c = scene.crown!;
+          const rx = c.rx * 1.08;
+          const ry = c.ry * 0.75;
+          const yc = c.cy - c.ry * 0.25;
+          const path = `M${c.cx - rx},${yc} a${rx},${ry} 0 1,1 ${rx * 2},0 a${rx},${ry} 0 1,1 ${-rx * 2},0`;
+          return (
+            <g key={'orb' + i} className="orbit-bird">
+              <g>
+                <path className="wing" d={BIRD} fill="none" stroke="#35545a" strokeWidth={2.8} strokeLinecap="round" transform={`scale(${1.3 - i * 0.12})`} style={{ animationDelay: `${-i * 0.2}s` }} />
+                <animateMotion dur={`${22 + i * 3}s`} begin={`${-i * 4.4}s`} repeatCount="indefinite" path={path} />
+              </g>
+            </g>
+          );
+        })}
       <path d={`M0,${g - 40} Q${W * 0.22},${g - 140} ${W * 0.45},${g - 50} T${W},${g - 80} L${W},${H} L0,${H} Z`} fill="#c3dea6" />
       <path d={`M0,${g - 10} Q${W * 0.3},${g - 80} ${W * 0.62},${g - 20} T${W},${g - 30} L${W},${H} L0,${H} Z`} fill="#a8cf86" />
     </svg>
@@ -151,25 +167,68 @@ function TreeBody({ scene }: { scene: Scene }) {
             <stop offset="1" stopColor={lo} />
           </radialGradient>
         ))}
+        {scene.crown &&
+          [
+            ['#3f8a4a', '#1f5532'],
+            ['#5fae5c', '#2f7a40'],
+          ].map(([a, b], i) => (
+            <linearGradient
+              key={'cg' + i}
+              id={'cg' + i}
+              gradientUnits="userSpaceOnUse"
+              x1={scene.crown!.cx - scene.crown!.rx}
+              y1={scene.crown!.cy - scene.crown!.ry}
+              x2={scene.crown!.cx + scene.crown!.rx * 0.4}
+              y2={scene.crown!.cy + scene.crown!.ry}
+            >
+              <stop offset="0" stopColor={a} />
+              <stop offset="1" stopColor={b} />
+            </linearGradient>
+          ))}
+        {/* soft sunlit patches on top of the leaves */}
+        <radialGradient id="cg2" cx="0.45" cy="0.42" r="0.55">
+          <stop offset="0" stopColor="#c9ea9c" stopOpacity="0.95" />
+          <stop offset="0.6" stopColor="#9fd27a" stopOpacity="0.45" />
+          <stop offset="1" stopColor="#7fbf66" stopOpacity="0" />
+        </radialGradient>
       </defs>
-      {/* banyan prop roots hang behind the crown edge down to the ground */}
-      {scene.props.map((d, i) => (
-        <path key={'pr' + i} d={d} fill="none" stroke="#7a4d29" strokeWidth={4} strokeLinecap="round" opacity={0.6} />
+      {/* far, hazy leaves behind the crown give it depth */}
+      {scene.haze.map((b, i) => (
+        <circle key={'hz' + i} cx={b.cx} cy={b.cy} r={b.r} fill="#9cc98a" opacity={0.55} />
+      ))}
+      {/* aerial roots (vizhuthu) hang from the crown; the thick ones reach the grass */}
+      {scene.props.map((r, i) => (
+        <g key={'pr' + i}>
+          <path d={r.d} fill="none" stroke={r.pillar ? '#5f3b1e' : '#7a5030'} strokeWidth={r.w} strokeLinecap="round" opacity={r.pillar ? 1 : 0.85} />
+          {r.pillar && <path d={r.d} fill="none" stroke="#9a6a3c" strokeWidth={r.w * 0.3} strokeLinecap="round" opacity={0.6} transform={`translate(${-r.w * 0.2},0)`} />}
+        </g>
       ))}
       {trunk && <path d={trunk.d} fill="url(#bark)" />}
-      {trunk?.grooves?.map((d, i) => <path key={'gv' + i} d={d} fill="none" stroke="#3e2512" strokeWidth={3} strokeLinecap="round" opacity={0.35} />)}
-      {/* one soft crown that frames the whole family */}
-      <g className="crown">
-        {scene.crownBack.map((b, i) => (
-          <circle key={'s' + i} cx={b.cx + 8} cy={b.cy + 12} r={b.r} fill="#b0d091" />
-        ))}
-        {scene.crownBack.map((b, i) => (
-          <circle key={'k' + i} cx={b.cx} cy={b.cy} r={b.r} fill={b.fill} />
-        ))}
-        {scene.crownLight.map((b, i) => (
-          <circle key={'h' + i} cx={b.cx} cy={b.cy} r={b.r} fill={b.fill} opacity={0.8} />
-        ))}
-      </g>
+      {trunk?.grooves?.map((d, i) => <path key={'gv' + i} d={d} fill="none" stroke="#3e2512" strokeWidth={4} strokeLinecap="round" opacity={0.32} />)}
+      {/* the big limbs spreading under the crown */}
+      {scene.limbs.map((b, i) => (
+        <g key={'lm' + i}>
+          <path d={b.d} fill="none" stroke="#4f3119" strokeWidth={b.w} strokeLinecap="round" />
+          <path d={b.d} fill="none" stroke="#8a5a2e" strokeWidth={b.w * 0.35} strokeLinecap="round" opacity={0.55} transform="translate(0,-3)" />
+        </g>
+      ))}
+      {/* the banyan crown: dark silhouette, middle shade, sunlit tops */}
+      {scene.crown && (
+        <g className="crown">
+          {scene.crownBack.map((b, i) => (
+            <circle key={'cs' + i} cx={b.cx + 6} cy={b.cy + 14} r={b.r} fill="#1d4a2a" opacity={0.35} />
+          ))}
+          {scene.crownBack.map((b, i) => (
+            <circle key={'cb' + i} cx={b.cx} cy={b.cy} r={b.r} fill="url(#cg0)" />
+          ))}
+          {scene.canopy.map((b, i) => (
+            <circle key={'cm' + i} cx={b.cx} cy={b.cy} r={b.r} fill="url(#cg1)" />
+          ))}
+          {scene.crownLight.map((b, i) => (
+            <circle key={'cl' + i} cx={b.cx} cy={b.cy} r={b.r * 1.25} fill="url(#cg2)" />
+          ))}
+        </g>
+      )}
       {scene.branches.map((b, i) =>
         b.ghost ? (
           <path key={'br' + i} className="ghost" d={b.d} fill="none" stroke="#8c5b31" strokeWidth={4} strokeDasharray="2 10" strokeLinecap="round" opacity={0.7} />
@@ -259,17 +318,22 @@ function TreeFront({ scene }: { scene: Scene }) {
           <path key={'gr' + i} className={i % 2 ? 'grass' : 'grass g2'} style={{ transformOrigin: `${x}px ${y}px` }} d={`M${x},${y} l-6,-14 M${x},${y} l0,-18 M${x},${y} l6,-14`} stroke="#3f7431" strokeWidth={2.5} strokeLinecap="round" />
         );
       })}
-      {Array.from({ length: Math.floor(W / 160) }).map((_, i) => {
-        const x = 60 + i * 160 + ((i * 71) % 50);
-        const y = g + 110 + ((i * 41) % 60);
-        return (
-          <g key={'fl' + i}>
-            <path d={`M${x},${y} l0,-16`} stroke="#3f7431" strokeWidth={2} />
-            <circle cx={x} cy={y - 18} r={5} fill={i % 2 ? '#f6d04d' : '#f4f1ea'} />
-            <circle cx={x} cy={y - 18} r={2} fill="#e08a2c" />
-          </g>
-        );
-      })}
+      {/* where the pillar roots go into the ground */}
+      {scene.props
+        .filter((r) => r.pillar)
+        .map((r, i) => (
+          <path key={'pb' + i} d={`M${r.x - r.w * 1.6},${g + 18} Q${r.x - r.w * 0.4},${g + 4} ${r.x - r.w * 0.45},${g - 14} L${r.x + r.w * 0.45},${g - 14} Q${r.x + r.w * 0.4},${g + 4} ${r.x + r.w * 1.6},${g + 18} Z`} fill="#5f3b1e" />
+        ))}
+      {/* little flowers of many colours in the grass */}
+      {scene.meadow.map((f, i) => (
+        <g key={'md' + i} className={i % 3 ? 'grass' : 'grass g2'} style={{ transformOrigin: `${f.x}px ${f.y + 14}px` }}>
+          <path d={`M${f.x},${f.y + 14} q2,-8 0,-14`} stroke="#3f7431" strokeWidth={2} fill="none" />
+          {[0, 72, 144, 216, 288].map((a) => (
+            <circle key={a} cx={f.x + Math.cos((a * Math.PI) / 180) * f.r * 0.75} cy={f.y + Math.sin((a * Math.PI) / 180) * f.r * 0.75} r={f.r * 0.62} fill={f.c} />
+          ))}
+          <circle cx={f.x} cy={f.y} r={f.r * 0.45} fill={f.c === '#f3c04f' ? '#e0762c' : '#f6d04d'} />
+        </g>
+      ))}
       <g className="falling">
         {falling.map((f, i) => (
           <g key={'fa' + i} transform={`translate(${f.x},${f.y})`}>

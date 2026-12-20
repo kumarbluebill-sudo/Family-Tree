@@ -1,5 +1,5 @@
 // Keeps the app working offline: cache-first for the app files, network for everything else.
-const CACHE = 'vamshavali-v8';
+const CACHE = 'vamshavali-v9';
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['./', './index.html', './manifest.webmanifest', './icon.svg'])));
   self.skipWaiting();
