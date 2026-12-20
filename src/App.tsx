@@ -18,6 +18,8 @@ import { PersonForm } from './PersonForm';
 import { Avatar } from './Avatar';
 import { ghostRel, withGhosts } from './ghosts';
 import { ShareSheet } from './ShareSheet';
+import { FamilyIdSheet } from './FamilyIdSheet';
+import { growPairs, remap, type Pair } from './join';
 import { LANGUAGES, ageOf, fmtDate, guessLang, t } from './i18n';
 import type { Key } from './i18n';
 import { sampleFamily } from './sample';
@@ -28,6 +30,11 @@ import {
   clearHash,
   clearRemoved,
   contribute,
+  familyCode,
+  getJoined,
+  setJoined,
+  moveShare,
+  type Loaded,
   contributorId,
   createShare,
   editUrl,
@@ -69,7 +76,7 @@ export default function App() {
   // a family tree opened from a family link: everyone with the link can add their family to it.
   // `data` is the tree as saved on the website; `self` is who this phone is in it.
   const [shared, setShared] = useState<{ id: string; owner: string; data: FamilyData; self?: string } | null>(null);
-  const [linkState, setLinkState] = useState<'idle' | 'loading' | 'missing' | 'offline'>(() => (parseHash() ? 'loading' : 'idle'));
+  const [linkState, setLinkState] = useState<'idle' | 'loading' | 'missing' | 'offline'>(() => (parseHash() || getJoined() ? 'loading' : 'idle'));
   const [share, setShareState] = useState<ShareInfo | null>(getLocalShare);
   const readOnly = false;
   const contributor = useMemo(() => contributorId(), []);
@@ -120,11 +127,27 @@ export default function App() {
 
   // open a family link (#/t/id[/person] to see and add to it, #/e/id.key for the owner's other phone)
   useEffect(() => {
-    const h = parseHash();
+    // a tree this phone joined with a Family ID opens like a family link
+    const joined = getJoined();
+    const h = parseHash() || (joined ? { view: joined } : null);
     if (!h) return;
-    const id = 'view' in h ? h.view : h.edit.id;
-    loadShare(id)
+    const asked = 'view' in h ? h.view : h.edit.id;
+    loadShare(asked)
       .then((r) => {
+        // a family that joined another one: carry on in the joined tree
+        const id = r.id;
+        if (id !== asked) {
+          if (!getSelf(id) && getSelf(asked)) setSelf(id, getSelf(asked));
+          if (getJoined() === asked) setJoined(id);
+          if ('view' in h && parseHash()) history.replaceState(null, '', `#/t/${id}${h.person ? '/' + h.person : ''}`);
+        }
+        if ('edit' in h && id !== asked) {
+          // the owner's tree joined another family: this phone follows the joined tree
+          setJoined(id);
+          clearHash();
+          location.reload();
+          return;
+        }
         if ('view' in h) {
           // the link opens from the point of view of the person it was sent to, or of whoever this phone said it is
           const saved = getSelf(id);
@@ -142,9 +165,30 @@ export default function App() {
         firstFit.current = true;
         setLinkState('idle');
       })
-      .catch((e) => setLinkState(e instanceof CloudError && e.message === 'offline' ? 'offline' : 'missing'));
+      .catch((e) => {
+        if (!parseHash() && joined && !(e instanceof CloudError && e.message === 'offline')) {
+          // the joined tree is gone: go back to this phone's own tree
+          setJoined(null);
+          setLinkState('idle');
+          return;
+        }
+        setLinkState(e instanceof CloudError && e.message === 'offline' ? 'offline' : 'missing');
+      });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  /** the tree we were in joined another family: follow it there */
+  const followMove = (from: string, to: string) => {
+    if (!getSelf(to) && getSelf(from)) setSelf(to, getSelf(from));
+    if (shared) {
+      if (parseHash()) history.replaceState(null, '', `#/t/${to}`);
+      else setJoined(to);
+    } else {
+      setLocalShare(null);
+      setJoined(to);
+    }
+    location.reload();
+  };
 
   // a family link opened while the app is already open in this tab
   useEffect(() => {
@@ -185,6 +229,7 @@ export default function App() {
           else lastSynced.current = d;
         })
         .catch((e) => {
+          if (e instanceof CloudError && e.message === 'moved' && e.to) return followMove(linkId, e.to);
           if (!shared && e instanceof CloudError && (e.message === 'not_found' || e.message === 'wrong_key')) {
             setLocalShare(null);
             setShareState(null);
@@ -202,6 +247,7 @@ export default function App() {
       if (cur && cur !== lastSynced.current) return; // a change of ours is about to be sent
       loadShare(linkId)
         .then((r) => {
+          if (r.id !== linkId) return followMove(linkId, r.id);
           const now = shared ? shared.data : fam.data;
           if (now === cur && JSON.stringify(r.data) !== JSON.stringify(cur)) applyRemote(r.data);
         })
@@ -244,6 +290,66 @@ export default function App() {
     setShareState(null);
   }, [share]);
 
+  // ---------- Family ID ----------
+  const [familySheet, setFamilySheet] = useState<false | 'id' | 'join'>(false);
+  const [sharedCode, setSharedCode] = useState<string | null>(null);
+  const getFamilyCode = useCallback(async () => {
+    try {
+      if (shared) {
+        const c = await familyCode(shared.id);
+        setSharedCode(c);
+        return c;
+      }
+      let s = share;
+      if (!s) {
+        await makeLink();
+        s = getLocalShare();
+      }
+      if (!s) throw new Error(t(lang, 'linkOffline'));
+      if (s.code) return s.code;
+      const c = await familyCode(s.id);
+      const n = { ...s, code: c };
+      setLocalShare(n);
+      setShareState(n);
+      return c;
+    } catch (e) {
+      if (e instanceof CloudError) throw new Error(t(lang, 'linkOffline'));
+      throw e;
+    }
+  }, [shared, share, makeLink, lang]);
+
+  /** join this phone's tree to the family found with a Family ID */
+  const joinFamily = async (found: Loaded, pairs: Pair[]) => {
+    const mine = fam.data;
+    let merged = found.data;
+    let self = getSelf(found.id) || undefined;
+    if (mine && Object.values(mine.people).some((p) => !p.placeholder)) {
+      const d = remap(mine, growPairs(mine, found.data, pairs));
+      self = d.meId;
+      const r = await contribute(found.id, d, self, []);
+      merged = r.data;
+      // our own family link and Family ID now lead to the joined tree
+      if (share) {
+        try {
+          await moveShare(share, found.id);
+        } catch {
+          /* the old link simply stays as it was */
+        }
+        setLocalShare(null);
+        setShareState(null);
+      }
+      // keep a copy on this phone too
+      fam.setData({ ...merged, meId: self && merged.people[self] ? self : merged.meId });
+    }
+    if (self) setSelf(found.id, self);
+    setJoined(found.id);
+    lastSynced.current = merged;
+    setShared({ id: found.id, owner: found.owner, data: merged, self: self && merged.people[self] ? self : undefined });
+    setFocusId(null);
+    setSelected(null);
+    firstFit.current = true;
+  };
+
   const sendToWhatsApp = async (personId: string, raw: string) => {
     const num = waNumber(raw);
     if (!num) return setWaFor((w) => (w ? { ...w, err: t(lang, 'badNumber') } : w));
@@ -274,6 +380,7 @@ export default function App() {
     setLocalShare(null);
     setShareState(null);
     setShared(null);
+    setJoined(null);
     lastSynced.current = null;
     clearHash();
     setFocusId(null);
@@ -510,6 +617,9 @@ export default function App() {
               >
                 {t(lang, 'trySample')}
               </button>
+              <button className="btn big" type="button" onClick={() => setFamilySheet('join')}>
+                {t(lang, 'joinWithId')}
+              </button>
               <button className="btn quiet" type="button" onClick={() => restoreRef.current?.click()}>
                 {t(lang, 'restore')}
               </button>
@@ -518,6 +628,21 @@ export default function App() {
         </main>
         <input ref={restoreRef} type="file" accept="application/json,.json" hidden onChange={(e) => e.target.files?.[0] && restore(e.target.files[0])} />
         {form && <PersonForm lang={lang} heading={t(lang, 'addMyself')} initial={{}} onSave={saveForm} onCancel={() => setForm(null)} />}
+      {familySheet && (
+        <FamilyIdSheet
+          lang={lang}
+          code={shared ? sharedCode : share?.code || null}
+          autoGet={!!(shared || share)}
+          onGetCode={getFamilyCode}
+          url={shared ? viewUrl(shared.id) : share ? viewUrl(share.id) : null}
+          mine={shared ? null : fam.data || emptyFamily()}
+          ownId={share?.id}
+          onJoin={joinFamily}
+          onToast={setToast}
+          onClose={() => setFamilySheet(false)}
+          startJoin={familySheet === 'join'}
+        />
+      )}
         {toast && <div className="toast">{toast}</div>}
       </div>
     );
@@ -587,6 +712,9 @@ export default function App() {
             </button>
             {menu && (
               <div className="menu" role="menu">
+                <button role="menuitem" type="button" onClick={() => (setMenu(false), setFamilySheet('id'))}>
+                  {t(lang, 'familyId')}
+                </button>
                 <button role="menuitem" type="button" onClick={downloadPicture}>
                   {t(lang, 'download')}
                 </button>
@@ -830,6 +958,21 @@ export default function App() {
           }
           onToast={setToast}
           onClose={() => setSharing(false)}
+        />
+      )}
+      {familySheet && (
+        <FamilyIdSheet
+          lang={lang}
+          code={shared ? sharedCode : share?.code || null}
+          autoGet={!!(shared || share)}
+          onGetCode={getFamilyCode}
+          url={shared ? viewUrl(shared.id) : share ? viewUrl(share.id) : null}
+          mine={shared ? null : fam.data || emptyFamily()}
+          ownId={share?.id}
+          onJoin={joinFamily}
+          onToast={setToast}
+          onClose={() => setFamilySheet(false)}
+          startJoin={familySheet === 'join'}
         />
       )}
       {toast && <div className="toast">{toast}</div>}

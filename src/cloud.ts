@@ -2,7 +2,7 @@
 // The owner's phone keeps a secret edit key; every change is saved to the link automatically.
 import type { FamilyData } from './types';
 
-export type ShareInfo = { id: string; key: string };
+export type ShareInfo = { id: string; key: string; code?: string };
 const LOCAL = 'vamshavali-share';
 const API = './api/tree';
 
@@ -29,7 +29,9 @@ export function parseHash(h = location.hash): { view: string; person?: string } 
 }
 export const clearHash = () => history.replaceState(null, '', location.pathname + location.search);
 
-export class CloudError extends Error {}
+export class CloudError extends Error {
+  to?: string; // for 'moved': the family tree this one joined
+}
 
 async function call(method: string, path: string, body?: unknown, key?: string) {
   let r: Response;
@@ -43,8 +45,13 @@ async function call(method: string, path: string, body?: unknown, key?: string) 
     throw new CloudError('offline');
   }
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new CloudError(j.error || 'failed');
+  if (!r.ok) throw cloudError(j);
   return j;
+}
+function cloudError(j: { error?: string; to?: string }) {
+  const e = new CloudError(j.error || 'failed');
+  if (j.to) e.to = j.to;
+  return e;
 }
 
 export const createShare = (data: FamilyData, owner: string): Promise<ShareInfo> => call('POST', '', { data, owner });
@@ -65,11 +72,40 @@ export async function contribute(id: string, data: FamilyData, self: string | un
     throw new CloudError('offline');
   }
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new CloudError(j.error || 'failed');
+  if (!r.ok) throw cloudError(j);
   return j;
 }
 export const stopShare = (s: ShareInfo) => call('DELETE', '/' + s.id, undefined, s.key);
-export const loadShare = (id: string): Promise<{ data: FamilyData; owner: string; updatedAt: number }> => call('GET', '/' + id);
+export type Loaded = { id: string; data: FamilyData; owner: string; updatedAt: number; code?: string };
+/** read a family tree; a family that joined another one comes back as the tree it joined (with its id) */
+export async function loadShare(id: string): Promise<Loaded> {
+  const r = await call('GET', '/' + id);
+  return { ...r, id: r.movedTo || id };
+}
+
+// ---- Family ID: a code like VAM-7K3Q-9XPD that relatives type to join their tree to this one ----
+const CODE_CHARS = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
+/** VAM-7K3Q-9XPD for showing */
+export const showCode = (c: string) => `VAM-${c.slice(0, 4)}-${c.slice(4)}`;
+/** what someone typed or pasted (with or without VAM, dashes, spaces, small letters) -> 8-letter code */
+export function readCode(raw: string): string | null {
+  let s = raw.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (s.startsWith('VAM') && s.length === 11) s = s.slice(3);
+  return s.length === 8 && [...s].every((ch) => CODE_CHARS.includes(ch)) ? s : null;
+}
+export const findByCode = (code: string): Promise<Loaded & { code: string }> => call('GET', '/code/' + code);
+/** the Family ID of a saved tree (made the first time it is asked for) */
+export const familyCode = async (id: string): Promise<string> => (await call('POST', '/' + id + '/code')).code;
+/** the owner joined another family: point their old tree, link and Family ID there */
+export const moveShare = (s: ShareInfo, to: string) => call('POST', '/' + s.id + '/move', { to }, s.key);
+
+/** the family tree this phone joined with a Family ID; it opens on start like a family link */
+const JOINED = 'vamshavali-joined';
+export const getJoined = (): string | null => {
+  const v = localStorage.getItem(JOINED);
+  return v && /^[a-z0-9]{12}$/.test(v) ? v : null;
+};
+export const setJoined = (id: string | null) => (id ? localStorage.setItem(JOINED, id) : localStorage.removeItem(JOINED));
 
 // WhatsApp numbers stay on this phone only; they are never put in the shared tree
 const PHONES = 'vamshavali-phones';
