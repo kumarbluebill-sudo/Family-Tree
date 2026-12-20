@@ -6,6 +6,7 @@
 // on the spot with Web Audio, so it is free to use anywhere.
 import type { Family, Scene } from './scene';
 import { CARD_H, CARD_W } from './scene';
+import { playVamshavaliMusic } from './music';
 import { drawMark, drawWordmark, loadWordmarkFont } from './logo';
 import { AudioBufferSource, BufferTarget, CanvasSource, Mp4OutputFormat, Output, QUALITY_HIGH, QUALITY_MEDIUM, canEncodeAudio, canEncodeVideo } from 'mediabunny';
 
@@ -15,6 +16,7 @@ export type VideoLayers = { all: HTMLImageElement; back?: HTMLImageElement; body
 const W = 1080;
 const H = 1920;
 const FPS = 30;
+const INTRO = 4.4; // the banyan logo opening, in seconds
 
 const ease = (x: number) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
 
@@ -25,51 +27,6 @@ function pickMime(): string {
 }
 
 type Cam = { x: number; y: number; z: number }; // centre in sheet px, zoom = output px per sheet px
-
-/** Soft tanpura drone and a slow pentatonic tune (Mohanam notes). */
-function startMusic(ctx: BaseAudioContext, dest: AudioNode, seconds: number) {
-  const master = ctx.createGain();
-  master.gain.value = 0.0001;
-  master.gain.exponentialRampToValueAtTime(0.5, ctx.currentTime + 1.2);
-  master.gain.setValueAtTime(0.5, ctx.currentTime + seconds - 1.5);
-  master.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + seconds);
-  master.connect(dest);
-  const sa = 146.83; // D3
-  for (const f of [sa / 2, (sa * 3) / 4, sa / 2]) {
-    const o = ctx.createOscillator();
-    const g = ctx.createGain();
-    o.type = 'sine';
-    o.frequency.value = f;
-    g.gain.value = 0.08;
-    o.connect(g).connect(master);
-    o.start();
-    o.stop(ctx.currentTime + seconds);
-  }
-  const scale = [1, 9 / 8, 5 / 4, 3 / 2, 5 / 3, 2, 9 / 4];
-  const tune = [0, 2, 3, 4, 3, 2, 1, 2, 0, 1, 2, 4, 5, 4, 3, 2, 3, 4, 6, 5, 4, 3, 2, 0];
-  const step = 0.62;
-  for (let i = 0; i * step < seconds - 1.5; i++) {
-    const t0 = ctx.currentTime + 0.4 + i * step;
-    const f = sa * 2 * scale[tune[i % tune.length]];
-    const o = ctx.createOscillator();
-    const o2 = ctx.createOscillator();
-    const g = ctx.createGain();
-    o.type = 'triangle';
-    o2.type = 'sine';
-    o.frequency.value = f;
-    o2.frequency.value = f * 2;
-    g.gain.setValueAtTime(0.0001, t0);
-    g.gain.exponentialRampToValueAtTime(0.22, t0 + 0.02);
-    g.gain.exponentialRampToValueAtTime(0.0001, t0 + step * 1.6);
-    o.connect(g);
-    o2.connect(g);
-    g.connect(master);
-    o.start(t0);
-    o2.start(t0);
-    o.stop(t0 + step * 1.7);
-    o2.stop(t0 + step * 1.7);
-  }
-}
 
 function wrapText(ctx: CanvasRenderingContext2D, text: string, maxW: number): string[] {
   const words = text.split(' ');
@@ -129,7 +86,7 @@ export async function makeVideo(opts: {
   const holdDur = !many ? 5.5 : families.length > 10 ? 1.7 : 2.4;
   const moveDur = families.length > 10 ? 1.1 : 1.4;
   const segs: Seg[] = [
-    { kind: 'intro', dur: 4.4 },
+    { kind: 'intro', dur: INTRO },
     { kind: 'title', dur: 2.6 },
     { kind: 'hold', dur: 2.4, from: fitAll, to: { ...fitAll, z: fitAll.z * 1.06 } },
   ];
@@ -390,6 +347,55 @@ export async function makeVideo(opts: {
     ctx.globalAlpha = 1;
   };
 
+  // Vamshavali branding that stays on screen during the tree: a badge at the top, a ribbon on the side
+  const brand = (() => {
+    const c = document.createElement('canvas');
+    const m = document.createElement('canvas').getContext('2d')!;
+    m.font = '700 32px Cinzel, Georgia, serif';
+    const wordW = [...'VAMSHAVALI'].reduce((a, ch) => a + m.measureText(ch).width, 0) + 32 * 0.18 * 9;
+    c.width = Math.ceil(126 + wordW + 30);
+    c.height = 116;
+    const b = c.getContext('2d')!;
+    b.fillStyle = 'rgba(255,250,238,0.92)';
+    b.beginPath();
+    b.roundRect(3, 3, c.width - 6, 110, 28);
+    b.fill();
+    b.strokeStyle = 'rgba(224,176,87,0.7)';
+    b.lineWidth = 2.5;
+    b.stroke();
+    drawMark(b, 68, 60, 112, 1, 0, false);
+    drawWordmark(b, 126 + wordW / 2, 62, 32, 1);
+    const side = document.createElement('canvas');
+    side.width = 70;
+    side.height = 420;
+    const sc = side.getContext('2d')!;
+    sc.fillStyle = 'rgba(255,250,238,0.88)';
+    sc.beginPath();
+    sc.roundRect(0, 0, 90, 420, 22);
+    sc.fill();
+    sc.fillStyle = '#e0b057';
+    sc.fillRect(0, 0, 5, 420);
+    sc.save();
+    sc.translate(40, 210);
+    sc.rotate(Math.PI / 2);
+    sc.fillStyle = '#1f4d33';
+    sc.font = '700 30px Cinzel, Georgia, serif';
+    sc.textAlign = 'center';
+    sc.textBaseline = 'middle';
+    sc.letterSpacing = '8px';
+    sc.fillText('VAMSHAVALI', 0, 0);
+    sc.restore();
+    return { top: c, side };
+  })();
+  const branding = (a: number) => {
+    if (a <= 0) return;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = a;
+    ctx.drawImage(brand.top, 36, 44);
+    ctx.drawImage(brand.side, W - 70, H * 0.5 - 210);
+    ctx.globalAlpha = 1;
+  };
+
   // the Vamshavali logo opening: ring, tree, family, then the name with a light sweep
   const intro = (sec: number) => {
     const g = ctx.createRadialGradient(W / 2, H * 0.42, 0, W / 2, H * 0.45, H * 0.75);
@@ -432,6 +438,7 @@ export async function makeVideo(opts: {
         drawTree(cam, tsec);
         if (s.box) spotlight(cam, s.box, s.kind === 'move' ? Math.max(0, (p - 0.5) * 2) : 1);
         if (s.caption) caption(s.caption, s.kind === 'move' ? Math.min(1, Math.max(0, (p - 0.3) * 2)) : 1, s.badge);
+        if (s.kind !== 'end') branding(1);
         if (s.kind === 'end') {
           const a = Math.min(1, Math.max(0, (p - 0.35) * 2.5));
           card(a, text.title, text.madeWith, (tsec - acc) * 0.6);
@@ -471,7 +478,7 @@ export async function makeVideo(opts: {
         g.gain.exponentialRampToValueAtTime(0.0001, total);
         src.connect(g).connect(octx.destination);
         src.start(0);
-      } else startMusic(octx, octx.destination, total);
+      } else playVamshavaliMusic(octx, octx.destination, total, INTRO);
       audio = await octx.startRendering();
     }
     const output = new Output({ format: new Mp4OutputFormat({ fastStart: 'in-memory' }), target: new BufferTarget() });
@@ -526,7 +533,7 @@ export async function makeVideo(opts: {
         src.connect(g).connect(dest);
         src.start(t0);
         src.stop(t0 + total + 0.1);
-      } else startMusic(audioCtx, dest, total);
+      } else playVamshavaliMusic(audioCtx, dest, total, INTRO);
       dest.stream.getAudioTracks().forEach((tr) => stream.addTrack(tr));
     } catch (e) {
       audioCtx?.close();

@@ -1,4 +1,5 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { LogoMark, Wordmark } from './Logo';
 import type { FamilyData, Lang } from './types';
 import type { Scene } from './scene';
 import { CARD_W } from './scene';
@@ -497,6 +498,19 @@ export const TreeView = forwardRef<TreeHandle, Props>(function TreeView({ data, 
           </div>
           {isTree && <TreeFront scene={scene} />}
           <footer className="sheet-foot">{t(lang, 'madeWith')}</footer>
+          {/* Vamshavali branding, only on downloaded and shared pictures */}
+          <div className="brand-x brand-top" aria-hidden="true" style={{ transform: `scale(${Math.max(1, sheetW / 1450)})` }}>
+            <LogoMark size={58} />
+            <span>
+              <Wordmark />
+              <small>FAMILY TREE</small>
+            </span>
+          </div>
+          <div className="brand-x brand-side" aria-hidden="true" style={{ transform: `translateY(-50%) scale(${Math.max(1, sheetW / 1450)})` }}>
+            <span>VAMSHAVALI</span>
+            <i />
+            <small>FAMILY TREE</small>
+          </div>
         </div>
       </div>
     </div>

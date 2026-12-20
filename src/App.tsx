@@ -343,9 +343,9 @@ export default function App() {
     const has = (node: HTMLElement, c: string) => node instanceof Element && node.classList?.contains(c);
     const skip: Record<Layer, string[]> = {
       all: [],
-      back: ['sway', 'front', 'sheet-foot', 'flock', 'falling'],
-      body: ['back', 'front', 'sheet-head', 'sheet-foot'],
-      front: ['back', 'sway', 'sheet-head', 'falling'],
+      back: ['sway', 'front', 'sheet-foot', 'flock', 'falling', 'brand-x'],
+      body: ['back', 'front', 'sheet-head', 'sheet-foot', 'brand-x'],
+      front: ['back', 'sway', 'sheet-head', 'falling', 'brand-x'],
     };
     const filter = (node: HTMLElement) => !has(node, 'ghost') && !skip[layer].some((c) => has(node, c));
     const clear = layer === 'body' || layer === 'front';
