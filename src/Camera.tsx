@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Lang } from './types';
 import { t } from './i18n';
+import { DARK, GOOD, brightness } from './light';
 
 type Props = { lang: Lang; onPhoto: (dataUrl: string) => void; onClose: () => void; onFallback: () => void };
 
@@ -11,6 +12,8 @@ export function Camera({ lang, onPhoto, onClose, onFallback }: Props) {
   const [facing, setFacing] = useState<'user' | 'environment'>('user');
   const [shot, setShot] = useState<string | null>(null);
   const [error, setError] = useState(false);
+  const [live, setLive] = useState<number | null>(null); // brightness of the live picture
+  const [dark, setDark] = useState(false); // the photo just taken is too dark
 
   useEffect(() => {
     let cancelled = false;
@@ -37,6 +40,16 @@ export function Camera({ lang, onPhoto, onClose, onFallback }: Props) {
 
   useEffect(() => () => streamRef.current?.getTracks().forEach((tr) => tr.stop()), []);
 
+  // a live light meter while the camera is on
+  useEffect(() => {
+    if (shot || error) return;
+    const h = setInterval(() => {
+      const v = videoRef.current;
+      if (v && v.videoWidth) setLive(brightness(v, v.videoWidth, v.videoHeight));
+    }, 450);
+    return () => clearInterval(h);
+  }, [shot, error]);
+
   const capture = () => {
     const v = videoRef.current;
     if (!v || !v.videoWidth) return;
@@ -51,6 +64,7 @@ export function Camera({ lang, onPhoto, onClose, onFallback }: Props) {
       ctx.scale(-1, 1);
     }
     ctx.drawImage(v, (v.videoWidth - s) / 2, (v.videoHeight - s) / 2, s, s, 0, 0, size, size);
+    setDark(brightness(c, size, size) < DARK);
     setShot(c.toDataURL('image/jpeg', 0.86));
   };
 
@@ -77,23 +91,42 @@ export function Camera({ lang, onPhoto, onClose, onFallback }: Props) {
           </div>
         ) : (
           <>
-            <div className="camera-frame">
+            {!shot && (
+              <ul className="cam-tips">
+                <li>☀️ {t(lang, 'camTip1')}</li>
+                <li>🙂 {t(lang, 'camTip2')}</li>
+                <li>📱 {t(lang, 'camTip3')}</li>
+              </ul>
+            )}
+            <div className={'camera-frame' + (shot && dark ? ' is-dark' : '')}>
               {shot ? (
                 <img src={shot} alt="" />
               ) : (
                 <video ref={videoRef} playsInline muted className={facing === 'user' ? 'mirror' : ''} />
               )}
-              <span className="camera-ring" aria-hidden="true" />
+              <span className={'camera-ring' + (!shot && live !== null ? (live >= GOOD ? ' good' : live < DARK ? ' low' : '') : '')} aria-hidden="true" />
             </div>
+            {!shot && live !== null && (
+              <p className={'light-pill ' + (live < DARK ? 'low' : 'good')} role="status">
+                {live < DARK ? t(lang, 'lightLow') : t(lang, 'lightGood')}
+              </p>
+            )}
+            {shot && dark && (
+              <p className="light-pill low" role="alert">
+                {t(lang, 'photoDark')}
+              </p>
+            )}
             <div className="camera-actions">
               {shot ? (
                 <>
-                  <button type="button" className="btn" onClick={() => setShot(null)}>
+                  <button type="button" className={'btn' + (dark ? ' primary' : '')} onClick={() => setShot(null)}>
                     {t(lang, 'retake')}
                   </button>
-                  <button type="button" className="btn primary" onClick={() => onPhoto(shot)}>
-                    {t(lang, 'usePhoto')}
-                  </button>
+                  {!dark && (
+                    <button type="button" className="btn primary" onClick={() => onPhoto(shot)}>
+                      {t(lang, 'usePhoto')}
+                    </button>
+                  )}
                 </>
               ) : (
                 <>

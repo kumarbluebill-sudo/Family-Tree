@@ -1,10 +1,14 @@
 // Makes a short vertical (9:16) video of the family tree in the browser:
-// title card, the whole tree, a camera that travels generation by generation, and an end card.
-// Recorded from a canvas with MediaRecorder, with optional gentle music made with Web Audio.
-import type { Scene } from './scene';
-import { CARD_W } from './scene';
+// title card, the whole tree, then the camera visits one family at a time (oldest first)
+// with a soft spotlight and the family's name, then an end card.
+// The tree look is drawn from three layers (sky, tree, ground) so the tree can sway,
+// birds can fly and leaves can fall. Recorded with MediaRecorder; the music is made
+// on the spot with Web Audio, so it is free to use anywhere.
+import type { Family, Scene } from './scene';
+import { CARD_H, CARD_W } from './scene';
 
-export type VideoText = { title: string; subtitle: string; generation: (n: number) => string; madeWith: string };
+export type VideoText = { title: string; subtitle: string; familyName: (f: Family) => string; madeWith: string };
+export type VideoLayers = { all: HTMLImageElement; back?: HTMLImageElement; body?: HTMLImageElement; front?: HTMLImageElement };
 
 const W = 1080;
 const H = 1920;
@@ -81,122 +85,254 @@ function wrapText(ctx: CanvasRenderingContext2D, text: string, maxW: number): st
 }
 
 export async function makeVideo(opts: {
-  image: HTMLImageElement; // the tree sheet rendered at `scale`
+  layers: VideoLayers; // the tree sheet rendered at `scale`
   scale: number;
   scene: Scene;
   text: VideoText;
   music: boolean;
   fontFamily: string;
+  /** one family only, or every family in turn */
+  only?: string;
   onProgress: (p: number) => void;
 }): Promise<{ blob: Blob; ext: string }> {
-  const { image, scale, scene, text, music, fontFamily, onProgress } = opts;
+  const { layers, scene, text, music, fontFamily, only, onProgress } = opts;
   const canvas = document.createElement('canvas');
   canvas.width = W;
   canvas.height = H;
   const ctx = canvas.getContext('2d')!;
+  const SW = scene.width;
+  const SH = scene.height;
+  const pos = new Map(scene.people.map((p) => [p.id, p]));
+  const animated = scene.style === 'tree' && !!layers.back && !!layers.body && !!layers.front;
 
   // camera keyframes
-  const fitAll: Cam = { x: scene.width / 2, y: scene.height / 2, z: Math.min(W / scene.width, H / scene.height) * 0.96 };
-  // close enough to read faces and names: about four people across the screen
-  const zClose = Math.max(fitAll.z * 1.3, Math.min(2.2, W / (CARD_W * 4.6)));
-  const halfView = W / zClose / 2;
+  const fitAll: Cam = { x: SW / 2, y: SH / 2, z: Math.min(W / SW, H / SH) * 0.98 };
+  const frameOf = (f: Family): { cam: Cam; box: [number, number, number, number] } => {
+    const ids = [...f.parents, ...f.children].filter((id) => pos.has(id));
+    const xs = ids.map((id) => pos.get(id)!.x);
+    const ys = ids.map((id) => pos.get(id)!.y);
+    const x0 = Math.min(...xs) - 22;
+    const x1 = Math.max(...xs) + CARD_W + 22;
+    const y0 = Math.min(...ys) - 22;
+    const y1 = Math.max(...ys) + CARD_H + 10;
+    const z = Math.max(fitAll.z * 1.15, Math.min(2.4, (W * 0.84) / (x1 - x0), (H * 0.5) / (y1 - y0)));
+    return { cam: { x: (x0 + x1) / 2, y: (y0 + y1) / 2 + 40 / z, z }, box: [x0, y0, x1, y1] };
+  };
 
-  type Seg = { kind: 'title' | 'move' | 'hold' | 'end'; dur: number; from?: Cam; to?: Cam; caption?: string };
-  const segs: Seg[] = [{ kind: 'title', dur: 2.6 }, { kind: 'hold', dur: 1.6, from: fitAll, to: { ...fitAll, z: fitAll.z * 1.05 } }];
-  let prev: Cam = { ...fitAll, z: fitAll.z * 1.05 };
-  scene.rows.forEach((r, i) => {
-    const xs = r.ids.map((id) => scene.people.find((p) => p.id === id)!.x);
-    const minX = Math.min(...xs) + CARD_W / 2;
-    const maxX = Math.max(...xs) + CARD_W / 2;
-    const y = r.y + 90;
-    const span = maxX - minX;
-    const caption = text.generation(i + 1);
-    if (span <= halfView * 1.6) {
-      const c = { x: (minX + maxX) / 2, y, z: Math.min(zClose, (W * 0.85) / (span + CARD_W * 1.4)) };
-      segs.push({ kind: 'move', dur: 1.3, from: prev, to: c, caption });
-      segs.push({ kind: 'hold', dur: 1.6, from: c, to: { ...c, z: c.z * 1.05 }, caption });
-      prev = { ...c, z: c.z * 1.05 };
-    } else {
-      // pan along a wide generation, left to right
-      const start = { x: minX + halfView * 0.7, y, z: zClose };
-      const end = { x: maxX - halfView * 0.7, y, z: zClose };
-      segs.push({ kind: 'move', dur: 1.3, from: prev, to: start, caption });
-      segs.push({ kind: 'hold', dur: Math.min(5, Math.max(1.8, (end.x - start.x) / 420)), from: start, to: end, caption });
-      prev = end;
-    }
+  type Seg = { kind: 'title' | 'move' | 'hold' | 'end'; dur: number; from?: Cam; to?: Cam; caption?: string; box?: [number, number, number, number]; badge?: string };
+  const families = only ? scene.families.filter((f) => f.id === only) : scene.families;
+  const many = families.length > 1;
+  const holdDur = !many ? 5.5 : families.length > 10 ? 1.7 : 2.4;
+  const moveDur = families.length > 10 ? 1.1 : 1.4;
+  const segs: Seg[] = [
+    { kind: 'title', dur: 2.6 },
+    { kind: 'hold', dur: 2.4, from: fitAll, to: { ...fitAll, z: fitAll.z * 1.06 } },
+  ];
+  let prev: Cam = { ...fitAll, z: fitAll.z * 1.06 };
+  families.forEach((f, i) => {
+    const { cam, box } = frameOf(f);
+    const caption = text.familyName(f);
+    const badge = many ? `${i + 1} / ${families.length}` : undefined;
+    segs.push({ kind: 'move', dur: moveDur, from: prev, to: cam, caption, box, badge });
+    const to = { ...cam, z: cam.z * (many ? 1.05 : 1.12) };
+    segs.push({ kind: 'hold', dur: holdDur, from: cam, to, caption, box, badge });
+    prev = to;
   });
-  segs.push({ kind: 'move', dur: 1.6, from: prev, to: fitAll });
-  segs.push({ kind: 'end', dur: 2.8, from: fitAll, to: fitAll });
+  segs.push({ kind: 'move', dur: 1.7, from: prev, to: fitAll });
+  segs.push({ kind: 'end', dur: 3, from: fitAll, to: fitAll });
   const total = segs.reduce((s, x) => s + x.dur, 0);
 
   const bg = ctx.createLinearGradient(0, 0, 0, H);
   bg.addColorStop(0, '#17323b');
   bg.addColorStop(1, '#2f6b4f');
 
-  const drawTree = (cam: Cam, alpha = 1) => {
-    ctx.fillStyle = scene.style === 'tree' ? '#e8f1e2' : '#fafaf5';
-    ctx.fillRect(0, 0, W, H);
-    const sw = W / cam.z;
-    const sh = H / cam.z;
-    const sx = cam.x - sw / 2;
-    const sy = cam.y - sh / 2;
-    ctx.globalAlpha = alpha;
-    ctx.drawImage(image, sx * scale, sy * scale, sw * scale, sh * scale, 0, 0, W, H);
-    ctx.globalAlpha = 1;
+  // ---- living details, in sheet coordinates ----
+  const crown = scene.crown;
+  const groundY = scene.trunk?.groundY ?? SH - 200;
+  const pivot = { x: SW / 2, y: groundY };
+  const birds = [0, 1, 2, 3].map((i) => ({ off: i * 70 + (i % 2) * 25, y: 120 + ((i * 37) % 60), s: 1.1 - i * 0.08, ph: i * 0.9 }));
+  const fallers = crown
+    ? Array.from({ length: 8 }).map((_, i) => ({
+        x: crown.cx + Math.cos(i * 2.3) * crown.rx * 0.8,
+        y: crown.cy + crown.ry * (0.1 + (i % 3) * 0.18),
+        dur: 7 + (i % 4) * 1.8,
+        delay: i * 1.3,
+        color: ['#7cb85d', '#a6cf7a', '#e0b14a', '#91c46c'][i % 4],
+      }))
+    : [];
+  const leafPath = (x: number, y: number, rot: number, s: number, color: string, a: number) => {
+    ctx.save();
+    ctx.globalAlpha = a;
+    ctx.translate(x, y);
+    ctx.rotate(rot);
+    ctx.scale(s, s);
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.bezierCurveTo(5, -7, 15, -7, 22, 0);
+    ctx.bezierCurveTo(15, 7, 5, 7, 0, 0);
+    ctx.fill();
+    ctx.restore();
   };
 
-  const caption = (s: string, a: number) => {
-    ctx.globalAlpha = a;
-    ctx.font = `800 64px ${fontFamily}`;
-    const w = ctx.measureText(s).width + 90;
-    ctx.fillStyle = 'rgba(23,50,59,0.88)';
-    const x = (W - w) / 2;
-    const y = H - 250;
+  const drawTree = (cam: Cam, t: number) => {
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = scene.style === 'tree' ? '#dfeee0' : '#fafaf5';
+    ctx.fillRect(0, 0, W, H);
+    ctx.setTransform(cam.z, 0, 0, cam.z, W / 2 - cam.x * cam.z, H / 2 - cam.y * cam.z);
+    if (!animated) {
+      ctx.drawImage(layers.all, 0, 0, SW, SH);
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      return;
+    }
+    ctx.drawImage(layers.back!, 0, 0, SW, SH);
+    // the sun breathes
+    const sx = SW - 130;
+    const sy = 118;
+    const pulse = 0.5 + 0.5 * Math.sin(t * 1.4);
+    const g = ctx.createRadialGradient(sx, sy, 30, sx, sy, 150 + pulse * 30);
+    g.addColorStop(0, `rgba(255,241,194,${0.55 + pulse * 0.25})`);
+    g.addColorStop(1, 'rgba(255,241,194,0)');
+    ctx.fillStyle = g;
     ctx.beginPath();
-    ctx.roundRect(x, y, w, 110, 55);
+    ctx.arc(sx, sy, 190, 0, Math.PI * 2);
     ctx.fill();
+    // birds cross the sky
+    ctx.strokeStyle = '#35545a';
+    ctx.lineCap = 'round';
+    for (const b of birds) {
+      const span = SW + 500;
+      const bx = ((t * 70 + b.off) % span) - 250;
+      const by = b.y + Math.sin(t * 0.8 + b.ph) * 14;
+      const flap = Math.sin(t * 11 + b.ph * 3) * 7 * b.s;
+      ctx.lineWidth = 2.8;
+      ctx.beginPath();
+      ctx.moveTo(bx - 13 * b.s, by - flap);
+      ctx.quadraticCurveTo(bx - 6 * b.s, by - 6 * b.s, bx, by);
+      ctx.quadraticCurveTo(bx + 6 * b.s, by - 6 * b.s, bx + 13 * b.s, by - flap);
+      ctx.stroke();
+    }
+    // the tree sways from its roots
+    const ang = Math.sin((t / 7) * Math.PI * 2) * 0.0045;
+    ctx.save();
+    ctx.translate(pivot.x, pivot.y);
+    ctx.rotate(ang);
+    ctx.translate(-pivot.x, -pivot.y);
+    ctx.drawImage(layers.body!, 0, 0, SW, SH);
+    ctx.restore();
+    ctx.drawImage(layers.front!, 0, 0, SW, SH);
+    // leaves drift down
+    const fall = groundY - (crown ? crown.cy : 0) + 40;
+    for (const f of fallers) {
+      const p = (((t + f.delay) % f.dur) + f.dur) % f.dur / f.dur;
+      const a = p < 0.08 ? p / 0.08 : p > 0.9 ? (1 - p) / 0.1 : 1;
+      leafPath(f.x + Math.sin(p * Math.PI * 4) * 30, f.y + p * fall, p * Math.PI * 6, 1.3, f.color, a);
+    }
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+  };
+
+  const spotlight = (cam: Cam, box: [number, number, number, number], a: number) => {
+    if (a <= 0) return;
+    const toX = (x: number) => W / 2 + (x - cam.x) * cam.z;
+    const toY = (y: number) => H / 2 + (y - cam.y) * cam.z;
+    const [x0, y0, x1, y1] = box;
+    ctx.save();
+    ctx.fillStyle = `rgba(12,28,20,${0.42 * a})`;
+    ctx.beginPath();
+    ctx.rect(0, 0, W, H);
+    ctx.roundRect(toX(x0), toY(y0), toX(x1) - toX(x0), toY(y1) - toY(y0), 36 * cam.z);
+    ctx.fill('evenodd');
+    ctx.strokeStyle = `rgba(255,236,170,${0.85 * a})`;
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.roundRect(toX(x0), toY(y0), toX(x1) - toX(x0), toY(y1) - toY(y0), 36 * cam.z);
+    ctx.stroke();
+    ctx.restore();
+  };
+
+  const caption = (s: string, a: number, badge?: string) => {
+    ctx.globalAlpha = a;
+    ctx.font = `800 60px ${fontFamily}`;
+    const lines = wrapText(ctx, s, W - 220);
+    const lh = 74;
+    const w = Math.min(W - 80, Math.max(...lines.map((l) => ctx.measureText(l).width)) + 100);
+    const h = lines.length * lh + 50;
+    const x = (W - w) / 2;
+    const y = H - 240 - h;
+    ctx.fillStyle = 'rgba(23,50,59,0.9)';
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, h, 44);
+    ctx.fill();
+    ctx.fillStyle = '#e0a526';
+    ctx.fillRect(W / 2 - 40, y + h - 14, 80, 6);
     ctx.fillStyle = '#fff';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(s, W / 2, y + 58);
+    lines.forEach((l, i) => ctx.fillText(l, W / 2, y + 25 + lh / 2 + i * lh));
+    if (badge) {
+      ctx.font = `700 38px ${fontFamily}`;
+      const bw = ctx.measureText(badge).width + 50;
+      ctx.fillStyle = 'rgba(255,253,244,0.94)';
+      ctx.beginPath();
+      ctx.roundRect((W - bw) / 2, 120, bw, 66, 33);
+      ctx.fill();
+      ctx.fillStyle = '#17323b';
+      ctx.fillText(badge, W / 2, 154);
+    }
     ctx.globalAlpha = 1;
   };
 
-  const card = (a: number, big: string, small: string) => {
+  const card = (a: number, big: string, small: string, t: number) => {
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalAlpha = a;
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, W, H);
-    // a small tree mark
+    // a sun rising behind a little tree
+    const rise = Math.min(1, t / 1.6);
+    const sunY = 700 - ease(rise) * 90;
+    const glow = ctx.createRadialGradient(W / 2, sunY, 20, W / 2, sunY, 260);
+    glow.addColorStop(0, 'rgba(255,226,150,0.55)');
+    glow.addColorStop(1, 'rgba(255,226,150,0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 300, W, 700);
     ctx.fillStyle = '#e0a526';
     ctx.beginPath();
-    ctx.arc(W / 2, 640, 54, 0, Math.PI * 2);
+    ctx.arc(W / 2, sunY, 70, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = '#7fc48f';
+    const sway = Math.sin(t * 1.6) * 0.03;
+    ctx.save();
+    ctx.translate(W / 2, 900);
+    ctx.rotate(sway);
+    ctx.fillStyle = '#6b4424';
     ctx.beginPath();
-    ctx.arc(W / 2 - 120, 820, 46, 0, Math.PI * 2);
-    ctx.arc(W / 2 + 120, 820, 46, 0, Math.PI * 2);
+    ctx.moveTo(-26, 0);
+    ctx.quadraticCurveTo(-14, -80, -10, -150);
+    ctx.lineTo(10, -150);
+    ctx.quadraticCurveTo(14, -80, 26, 0);
     ctx.fill();
-    ctx.strokeStyle = '#fafaf5';
-    ctx.lineWidth = 10;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(W / 2, 694);
-    ctx.lineTo(W / 2, 740);
-    ctx.lineTo(W / 2 - 120, 740);
-    ctx.lineTo(W / 2 - 120, 774);
-    ctx.moveTo(W / 2, 740);
-    ctx.lineTo(W / 2 + 120, 740);
-    ctx.lineTo(W / 2 + 120, 774);
-    ctx.stroke();
+    for (const [dx, dy, r, c] of [
+      [0, -230, 110, '#3f7c36'],
+      [-95, -180, 80, '#4f8f3e'],
+      [95, -180, 80, '#4f8f3e'],
+      [-50, -270, 75, '#6aaa50'],
+      [55, -265, 70, '#6aaa50'],
+      [0, -200, 85, '#5f9f47'],
+    ] as [number, number, number, string][]) {
+      ctx.fillStyle = c;
+      ctx.beginPath();
+      ctx.arc(dx, dy, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
     ctx.fillStyle = '#fff';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'alphabetic';
-    ctx.font = `800 96px ${fontFamily}`;
+    ctx.font = `800 92px ${fontFamily}`;
     const lines = wrapText(ctx, big, W - 160);
-    lines.forEach((l, i) => ctx.fillText(l, W / 2, 1060 + i * 116));
-    ctx.font = `400 54px ${fontFamily}`;
+    lines.forEach((l, i) => ctx.fillText(l, W / 2, 1090 + i * 112));
+    ctx.font = `400 52px ${fontFamily}`;
     ctx.fillStyle = '#d9e9de';
-    ctx.fillText(small, W / 2, 1060 + lines.length * 116 + 40);
+    ctx.fillText(small, W / 2, 1090 + lines.length * 112 + 40);
     ctx.globalAlpha = 1;
   };
 
@@ -206,16 +342,15 @@ export async function makeVideo(opts: {
       if (tsec < acc + s.dur || s === segs[segs.length - 1]) {
         const p = Math.min(1, Math.max(0, (tsec - acc) / s.dur));
         if (s.kind === 'title') {
-          card(Math.min(1, p * 3), text.title, text.subtitle);
+          card(Math.min(1, p * 3), text.title, text.subtitle, tsec - acc);
           return;
         }
         const e = ease(p);
         const cam: Cam = { x: s.from!.x + (s.to!.x - s.from!.x) * e, y: s.from!.y + (s.to!.y - s.from!.y) * e, z: s.from!.z + (s.to!.z - s.from!.z) * e };
-        drawTree(cam);
-        if (s.caption) caption(s.caption, s.kind === 'move' ? Math.min(1, p * 2) : 1);
-        if (s.kind === 'end') {
-          card(Math.min(1, Math.max(0, (p - 0.35) * 2.5)), text.title, text.madeWith);
-        }
+        drawTree(cam, tsec);
+        if (s.box) spotlight(cam, s.box, s.kind === 'move' ? Math.max(0, (p - 0.5) * 2) : 1);
+        if (s.caption) caption(s.caption, s.kind === 'move' ? Math.min(1, Math.max(0, (p - 0.3) * 2)) : 1, s.badge);
+        if (s.kind === 'end') card(Math.min(1, Math.max(0, (p - 0.35) * 2.5)), text.title, text.madeWith, (tsec - acc) * 0.6);
         return;
       }
       acc += s.dur;

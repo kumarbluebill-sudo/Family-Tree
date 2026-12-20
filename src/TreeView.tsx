@@ -4,7 +4,7 @@ import type { Scene } from './scene';
 import { CARD_W } from './scene';
 import type { Kin } from './kinship';
 import { kinLabel } from './kinship';
-import { fmtDate, t } from './i18n';
+import { ageOf, t } from './i18n';
 import type { Key } from './i18n';
 import { Avatar } from './Avatar';
 import { ghostRel, isGhost } from './ghosts';
@@ -57,59 +57,107 @@ export function initials(name: string) {
 
 const LEAF = 'M0,0 C5,-7 15,-7 22,0 C15,7 5,7 0,0Z';
 
-function TreeArt({ scene }: { scene: Scene }) {
+const BARK = (
+  <linearGradient id="bark" x1="0" y1="0" x2="1" y2="0">
+    <stop offset="0" stopColor="#4a2e17" />
+    <stop offset="0.45" stopColor="#7a4d29" />
+    <stop offset="1" stopColor="#4a2e17" />
+  </linearGradient>
+);
+
+const CLOUD = 'M0,30 C0,14 16,4 30,10 C36,-4 62,-6 70,10 C84,4 100,14 98,30 Z';
+const BIRD = 'M-12,0 q6,-7 12,0 q6,-7 12,0';
+
+/** Sky, sun, clouds, birds and far hills: behind the tree, never moves with it. */
+function TreeBack({ scene }: { scene: Scene }) {
   const { width: W, height: H, trunk } = scene;
   const g = trunk?.groundY ?? H - 160;
+  const sunX = W - 130;
+  const sunY = 118;
   return (
-    <svg className="art" width={W} height={H} aria-hidden="true">
+    <svg className="art back" width={W} height={H} aria-hidden="true" style={{ ['--fly' as string]: `${W + 240}px` }}>
       <defs>
         <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#d7ecef" />
-          <stop offset="0.55" stopColor="#f3f6ea" />
-          <stop offset="1" stopColor="#fbf4df" />
+          <stop offset="0" stopColor="#cfe7ee" />
+          <stop offset="0.5" stopColor="#eef5ea" />
+          <stop offset="1" stopColor="#fbf3dc" />
         </linearGradient>
-        <linearGradient id="bark" x1="0" y1="0" x2="1" y2="0">
-          <stop offset="0" stopColor="#4a2e17" />
-          <stop offset="0.45" stopColor="#7a4d29" />
-          <stop offset="1" stopColor="#4a2e17" />
-        </linearGradient>
-        <linearGradient id="hill" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#7fb35a" />
-          <stop offset="1" stopColor="#4d8a3a" />
-        </linearGradient>
+        <radialGradient id="sunglow">
+          <stop offset="0" stopColor="#fff1c2" stopOpacity="0.95" />
+          <stop offset="0.55" stopColor="#fbe3a0" stopOpacity="0.45" />
+          <stop offset="1" stopColor="#fbe3a0" stopOpacity="0" />
+        </radialGradient>
       </defs>
       <rect x="0" y="0" width={W} height={H} fill="url(#sky)" />
-      {/* sun and birds */}
-      <circle cx={W - 120} cy={110} r={70} fill="#fbe3a0" opacity={0.55} />
-      <circle cx={W - 120} cy={110} r={44} fill="#f3c04f" />
-      {[0, 1, 2].map((i) => (
-        <path
-          key={i}
-          d={`M${110 + i * 46},${120 + (i % 2) * 22} q10,-10 20,0 q10,-10 20,0`}
-          fill="none"
-          stroke="#3c5a5e"
-          strokeWidth={2.5}
-          strokeLinecap="round"
-        />
-      ))}
-      {/* far hills */}
-      <path d={`M0,${g - 40} Q${W * 0.22},${g - 130} ${W * 0.45},${g - 50} T${W},${g - 70} L${W},${H} L0,${H} Z`} fill="#b9d89a" />
-      {/* soft back leaves */}
-      {scene.canopy.map((b, i) => (
-        <circle key={'b' + i} cx={b.cx} cy={b.cy} r={b.r * 1.12} fill="#a9d08a" opacity={0.55} />
-      ))}
-      {scene.canopy.map((b, i) => (
-        <circle key={'c' + i} cx={b.cx} cy={b.cy} r={b.r} fill={b.fill} opacity={0.42} />
-      ))}
-      {/* trunk, roots, branches */}
-      {trunk && (
-        <>
-          {trunk.roots.map((d, i) => (
-            <path key={'r' + i} d={d} fill="none" stroke="#5b391d" strokeWidth={9} strokeLinecap="round" />
+      <g className="sun" style={{ transformOrigin: `${sunX}px ${sunY}px` }}>
+        <circle className="sun-glow" cx={sunX} cy={sunY} r={120} fill="url(#sunglow)" style={{ transformOrigin: `${sunX}px ${sunY}px` }} />
+        <g className="sun-rays" style={{ transformOrigin: `${sunX}px ${sunY}px` }}>
+          {Array.from({ length: 12 }).map((_, i) => (
+            <path key={i} d={`M${sunX},${sunY - 62} l5,-20 l-10,0 Z`} fill="#f6cf62" opacity={0.7} transform={`rotate(${i * 30} ${sunX} ${sunY})`} />
           ))}
-          <path d={trunk.d} fill="url(#bark)" />
-        </>
-      )}
+        </g>
+        <circle cx={sunX} cy={sunY} r={46} fill="#f3c04f" />
+        <circle cx={sunX - 12} cy={sunY - 12} r={18} fill="#f9da7f" opacity={0.7} />
+      </g>
+      {[
+        { x: W * 0.12, y: 70, s: 1.3, d: 0 },
+        { x: W * 0.55, y: 150, s: 0.9, d: -22 },
+        { x: W * 0.8, y: 250, s: 1.1, d: -40 },
+      ].map((c, i) => (
+        <g key={'cl' + i} className="cloud" style={{ animationDelay: `${c.d}s` }}>
+          <path d={CLOUD} fill="#ffffff" opacity={0.85} transform={`translate(${c.x},${c.y}) scale(${c.s * 1.4})`} />
+        </g>
+      ))}
+      {[
+        { x: 130, y: 150, s: 1.15, d: 0 },
+        { x: 175, y: 128, s: 0.9, d: -0.3 },
+        { x: 210, y: 166, s: 1, d: -0.6 },
+        { x: 95, y: 182, s: 0.8, d: -0.15 },
+      ].map((b, i) => (
+        <g key={'bd' + i} className="flock">
+          <g transform={`translate(${b.x},${b.y}) scale(${b.s})`}>
+            <path className="wing" d={BIRD} fill="none" stroke="#35545a" strokeWidth={2.6} strokeLinecap="round" style={{ animationDelay: `${b.d}s` }} />
+          </g>
+        </g>
+      ))}
+      <path d={`M0,${g - 40} Q${W * 0.22},${g - 140} ${W * 0.45},${g - 50} T${W},${g - 80} L${W},${H} L0,${H} Z`} fill="#c3dea6" />
+      <path d={`M0,${g - 10} Q${W * 0.3},${g - 80} ${W * 0.62},${g - 20} T${W},${g - 30} L${W},${H} L0,${H} Z`} fill="#a8cf86" />
+    </svg>
+  );
+}
+
+/** The tree itself: crown, trunk, branches, leaves. It sways gently with the people on it. */
+function TreeBody({ scene }: { scene: Scene }) {
+  const { width: W, height: H, trunk } = scene;
+  const thirds = [0, 1, 2].map((k) => scene.canopy.filter((_, i) => i % 3 === k));
+  return (
+    <svg className="art body" width={W} height={H} aria-hidden="true">
+      <defs>{BARK}</defs>
+      {trunk && <path d={trunk.d} fill="url(#bark)" />}
+      {scene.crownBack.map((b, i) => (
+        <circle key={'k' + i} cx={b.cx} cy={b.cy} r={b.r} fill={b.fill} />
+      ))}
+      {thirds.map((list, k) => (
+        <g key={'t' + k} className={'rustle r' + k}>
+          {list.map((b, i) => (
+            <circle key={i} cx={b.cx} cy={b.cy} r={b.r} fill={b.fill} />
+          ))}
+        </g>
+      ))}
+      <g className="rustle r1">
+        {scene.crownLight.map((b, i) => (
+          <circle key={'h' + i} cx={b.cx} cy={b.cy} r={b.r} fill={b.fill} opacity={0.75} />
+        ))}
+      </g>
+      {scene.glows.map((b, i) => (
+        <circle key={'gl' + i} cx={b.cx} cy={b.cy} r={b.r} fill={b.fill} opacity={0.45} />
+      ))}
+      {scene.boughs.map((b, i) => (
+        <g key={'bo' + i}>
+          <path d={b.d} fill="none" stroke="#5b391d" strokeWidth={b.w} strokeLinecap="round" />
+          <path d={b.d} fill="none" stroke="#8c5b31" strokeWidth={Math.max(2, b.w * 0.35)} strokeLinecap="round" opacity={0.7} />
+        </g>
+      ))}
       {scene.branches.map((b, i) =>
         b.ghost ? (
           <path key={'br' + i} className="ghost" d={b.d} fill="none" stroke="#8c5b31" strokeWidth={4} strokeDasharray="2 10" strokeLinecap="round" opacity={0.7} />
@@ -127,6 +175,8 @@ function TreeArt({ scene }: { scene: Scene }) {
           <g key={'cp' + i}>
             <path d={`M${c.x1},${c.y} Q${mx},${c.y + 10} ${c.x2},${c.y}`} fill="none" stroke="#5b391d" strokeWidth={6} strokeLinecap="round" />
             <path
+              className="heart"
+              style={{ transformOrigin: `${mx}px ${c.y}px` }}
               d={`M${mx},${c.y + 8} c-9,-7 -13,-13 -7,-18 c4,-3 7,0 7,3 c0,-3 3,-6 7,-3 c6,5 2,11 -7,18Z`}
               fill="#c8385c"
               stroke="#fff6e8"
@@ -135,9 +185,10 @@ function TreeArt({ scene }: { scene: Scene }) {
           </g>
         );
       })}
-      {/* front leaves and flowers */}
       {scene.leaves.map((l, i) => (
-        <path key={'l' + i} d={LEAF} transform={`translate(${l.x},${l.y}) rotate(${l.rot}) scale(${l.s})`} fill={l.fill} />
+        <g key={'l' + i} transform={`translate(${l.x},${l.y}) rotate(${l.rot}) scale(${l.s})`}>
+          <path className={i % 3 === 0 ? 'flutter' : undefined} style={i % 3 === 0 ? { animationDelay: `${-(i % 7) * 0.6}s` } : undefined} d={LEAF} fill={l.fill} />
+        </g>
       ))}
       {scene.flowers.map((f, i) => (
         <g key={'f' + i}>
@@ -145,13 +196,62 @@ function TreeArt({ scene }: { scene: Scene }) {
           <circle cx={f.x} cy={f.y} r={f.r * 0.45} fill="#f0a72c" />
         </g>
       ))}
-      {/* ground */}
+    </svg>
+  );
+}
+
+/** Ground in front of the trunk, and a few leaves drifting down. */
+function TreeFront({ scene }: { scene: Scene }) {
+  const { width: W, height: H, trunk, crown } = scene;
+  const g = trunk?.groundY ?? H - 160;
+  const falling = crown
+    ? Array.from({ length: 7 }).map((_, i) => ({
+        x: crown.cx + Math.cos(i * 2.3) * crown.rx * 0.75,
+        y: crown.cy + crown.ry * (0.2 + (i % 3) * 0.15),
+        dur: 9 + (i % 4) * 2.2,
+        delay: -i * 1.9,
+        fill: ['#7cb85d', '#a6cf7a', '#e0b14a', '#91c46c'][i % 4],
+      }))
+    : [];
+  const fall = Math.max(200, g - (crown ? crown.cy : 0) + 40);
+  return (
+    <svg className="art front" width={W} height={H} aria-hidden="true">
+      <defs>
+        <linearGradient id="hill" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#7fb35a" />
+          <stop offset="1" stopColor="#4d8a3a" />
+        </linearGradient>
+      </defs>
+      {trunk &&
+        trunk.roots.map((d, i) => <path key={'r' + i} d={d} fill="none" stroke="#5b391d" strokeWidth={9} strokeLinecap="round" />)}
       <path d={`M0,${g + 30} Q${W / 2},${g - 50} ${W},${g + 30} L${W},${H} L0,${H} Z`} fill="url(#hill)" />
       {Array.from({ length: Math.floor(W / 60) }).map((_, i) => {
         const x = 30 + i * 60 + ((i * 37) % 23);
         const y = g + 70 + ((i * 53) % 90);
-        return <path key={'gr' + i} d={`M${x},${y} l-6,-14 M${x},${y} l0,-18 M${x},${y} l6,-14`} stroke="#3f7431" strokeWidth={2.5} strokeLinecap="round" />;
+        return (
+          <path key={'gr' + i} className={i % 2 ? 'grass' : 'grass g2'} style={{ transformOrigin: `${x}px ${y}px` }} d={`M${x},${y} l-6,-14 M${x},${y} l0,-18 M${x},${y} l6,-14`} stroke="#3f7431" strokeWidth={2.5} strokeLinecap="round" />
+        );
       })}
+      {Array.from({ length: Math.floor(W / 160) }).map((_, i) => {
+        const x = 60 + i * 160 + ((i * 71) % 50);
+        const y = g + 110 + ((i * 41) % 60);
+        return (
+          <g key={'fl' + i}>
+            <path d={`M${x},${y} l0,-16`} stroke="#3f7431" strokeWidth={2} />
+            <circle cx={x} cy={y - 18} r={5} fill={i % 2 ? '#f6d04d' : '#f4f1ea'} />
+            <circle cx={x} cy={y - 18} r={2} fill="#e08a2c" />
+          </g>
+        );
+      })}
+      <g className="falling">
+        {falling.map((f, i) => (
+          <g key={'fa' + i} transform={`translate(${f.x},${f.y})`}>
+            <g className="fall" style={{ animationDuration: `${f.dur}s`, animationDelay: `${f.delay}s`, ['--fall' as string]: `${fall}px` }}>
+              <path className="spin" d={LEAF} fill={f.fill} style={{ animationDuration: `${f.dur / 4}s` }} />
+            </g>
+          </g>
+        ))}
+      </g>
     </svg>
   );
 }
@@ -317,11 +417,13 @@ export const TreeView = forwardRef<TreeHandle, Props>(function TreeView({ data, 
     >
       <div className="stage" style={{ transform: `translate(${tf.x}px, ${tf.y}px) scale(${tf.k})` }}>
         <div ref={sheetRef} className={'sheet ' + scene.style} style={{ width: sheetW, height: sheetH }}>
-          {isTree ? <TreeArt scene={scene} /> : <ChartArt scene={scene} />}
+          {isTree ? <TreeBack scene={scene} /> : <ChartArt scene={scene} />}
           <header className="sheet-head">
             <h2>{title}</h2>
             <p>{t(lang, 'people', { n: scene.people.filter((p) => !isGhost(p.id)).length })}</p>
           </header>
+          <div className={isTree ? 'sway' : 'flat'} style={isTree && scene.trunk ? { transformOrigin: `${scene.width / 2}px ${scene.trunk.groundY}px` } : undefined}>
+          {isTree && <TreeBody scene={scene} />}
           {scene.people.map(({ id, x, y }) => {
             const p = data.people[id];
             if (!p) return null;
@@ -348,7 +450,8 @@ export const TreeView = forwardRef<TreeHandle, Props>(function TreeView({ data, 
               );
             }
             const k = kin.get(id);
-            const dates = p.late || p.dod ? [p.dob?.slice(0, 4) || '?', p.dod?.slice(0, 4) || ''].join(' – ') : fmtDate(lang, p.dob);
+            const age = ageOf(p.dob);
+            const dates = p.late || p.dod ? (p.dob || p.dod ? [p.dob?.slice(0, 4) || '?', p.dod?.slice(0, 4) || ''].join(' – ') : '') : age !== null ? t(lang, 'years', { n: age }) : '';
             const cls = ['person', p.gender, p.late || p.dod ? 'late' : '', p.placeholder ? 'placeholder' : '', id === focusId ? 'focus' : '', id === selectedId ? 'selected' : '']
               .filter(Boolean)
               .join(' ');
@@ -365,6 +468,8 @@ export const TreeView = forwardRef<TreeHandle, Props>(function TreeView({ data, 
               </button>
             );
           })}
+          </div>
+          {isTree && <TreeFront scene={scene} />}
           <footer className="sheet-foot">{t(lang, 'madeWith')}</footer>
         </div>
       </div>

@@ -22,6 +22,7 @@ import type { Key } from './i18n';
 import { sampleFamily } from './sample';
 
 type View = 'mine' | 'all';
+export type Layer = 'all' | 'back' | 'body' | 'front';
 type FormState = { mode: 'edit'; id: string } | { mode: 'add'; anchor: string; rel: Relation; gender: Gender; anyGender?: boolean } | { mode: 'first' };
 
 const FONT_BY_LANG: Record<Lang, string> = {
@@ -107,12 +108,33 @@ export default function App() {
     return () => clearTimeout(h);
   }, [toast]);
 
-  const render = useCallback(async (pixelRatio: number) => {
+  const render = useCallback(async (pixelRatio: number, layer: Layer = 'all') => {
     const el = treeRef.current?.sheet();
     if (!el) throw new Error('no tree');
-    // the empty "+" seats are for editing only, so they stay out of the picture
-    const filter = (node: HTMLElement) => !(node instanceof Element && node.classList?.contains('ghost'));
-    return toPng(el, { pixelRatio, backgroundColor: '#fafaf5', style: { transform: 'none' }, cacheBust: false, filter });
+    // the empty "+" seats are for editing only, so they stay out of the picture.
+    // For the video the tree look is also rendered as three layers: sky, tree, ground.
+    const has = (node: HTMLElement, c: string) => node instanceof Element && node.classList?.contains(c);
+    const skip: Record<Layer, string[]> = {
+      all: [],
+      back: ['sway', 'front', 'sheet-foot', 'flock', 'falling'],
+      body: ['back', 'front', 'sheet-head', 'sheet-foot'],
+      front: ['back', 'sway', 'sheet-head', 'falling'],
+    };
+    const filter = (node: HTMLElement) => !has(node, 'ghost') && !skip[layer].some((c) => has(node, c));
+    const clear = layer === 'body' || layer === 'front';
+    el.classList.add('exporting');
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    try {
+      return await toPng(el, {
+        pixelRatio,
+        backgroundColor: clear ? undefined : '#fafaf5',
+        style: clear ? { transform: 'none', background: 'transparent', boxShadow: 'none' } : { transform: 'none' },
+        cacheBust: false,
+        filter,
+      });
+    } finally {
+      el.classList.remove('exporting');
+    }
   }, []);
 
   if (!data) return <div className="boot" />;
@@ -482,6 +504,7 @@ export default function App() {
           title={title}
           fileBase={fileBase}
           scene={scene}
+          names={Object.fromEntries(Object.values(people).map((p) => [p.id, p.placeholder ? '' : p.name]))}
           fontFamily={`${FONT_BY_LANG[lang]}, 'Catamaran', sans-serif`}
           render={render}
           onToast={setToast}

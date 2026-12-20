@@ -1,16 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Lang } from './types';
 import { t } from './i18n';
-import type { Scene } from './scene';
+import type { Family, Scene } from './scene';
 import { makeVideo } from './video';
+import type { Layer } from './App';
 
 type Props = {
   lang: Lang;
   title: string;
   fileBase: string;
   scene: Scene;
+  names: Record<string, string>;
   fontFamily: string;
-  render: (pixelRatio: number) => Promise<string>; // tree sheet as a PNG data URL
+  render: (pixelRatio: number, layer?: Layer) => Promise<string>; // tree sheet as a PNG data URL
   onToast: (s: string) => void;
   onClose: () => void;
 };
@@ -26,7 +28,19 @@ function download(url: string, name: string) {
   a.remove();
 }
 
-export function ShareSheet({ lang, title, fileBase, scene, fontFamily, render, onToast, onClose }: Props) {
+const loadImg = async (url: string) => {
+  const img = new Image();
+  img.src = url;
+  await img.decode();
+  return img;
+};
+
+export function ShareSheet({ lang, title, fileBase, scene, names, fontFamily, render, onToast, onClose }: Props) {
+  const [only, setOnly] = useState('');
+  const familyName = (f: Family) => {
+    const ns = f.parents.map((id) => names[id]).filter(Boolean);
+    return t(lang, 'family', { name: ns.length ? ns.join(' & ') : '…' });
+  };
   const [png, setPng] = useState<string | null>(null);
   const [file, setFile] = useState<File | null>(null);
   const [video, setVideo] = useState<{ url: string; file: File } | null>(null);
@@ -75,18 +89,22 @@ export function ShareSheet({ lang, title, fileBase, scene, fontFamily, render, o
     setProgress(0);
     try {
       const scale = Math.min(1.6, 4200 / Math.max(scene.width, scene.height));
-      const url = await render(scale);
-      const img = new Image();
-      img.src = url;
-      await img.decode();
+      const all = await loadImg(await render(scale));
+      const layered = scene.style === 'tree';
+      const layers = layered
+        ? { all, back: await loadImg(await render(scale, 'back')), body: await loadImg(await render(scale, 'body')), front: await loadImg(await render(scale, 'front')) }
+        : { all };
       await document.fonts.ready;
+      const fam = only ? scene.families.find((f) => f.id === only) : undefined;
+      const count = scene.people.filter((p) => !p.id.startsWith('ghost:')).length;
       const { blob, ext } = await makeVideo({
-        image: img,
+        layers,
         scale,
         scene,
         music,
         fontFamily,
-        text: { title, subtitle: t(lang, 'people', { n: scene.people.length }), generation: (n) => t(lang, 'generation', { n }), madeWith: t(lang, 'madeWith') },
+        only: fam?.id,
+        text: { title: fam ? familyName(fam) : title, subtitle: t(lang, 'people', { n: count }), familyName, madeWith: t(lang, 'madeWith') },
         onProgress: setProgress,
       });
       const f = new File([blob], `${fileBase}.${ext}`, { type: blob.type });
@@ -149,6 +167,19 @@ export function ShareSheet({ lang, title, fileBase, scene, fontFamily, render, o
               </button>
             </div>
             <div className="video-box">
+              {scene.families.length > 1 && (
+                <label className="fam-pick">
+                  <span>{t(lang, 'videoFor')}</span>
+                  <select value={only} onChange={(e) => setOnly(e.target.value)} disabled={progress !== null}>
+                    <option value="">{t(lang, 'allFamilies')}</option>
+                    {scene.families.map((f) => (
+                      <option key={f.id} value={f.id}>
+                        {familyName(f)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
               <button type="button" className="btn video-btn" disabled={progress !== null || !png} onClick={makeIt}>
                 {progress !== null ? t(lang, 'makingVideo', { n: progress }) : t(lang, 'makeVideo')}
               </button>

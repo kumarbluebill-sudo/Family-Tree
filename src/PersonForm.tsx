@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import type { Gender, Lang, Person } from './types';
 import { photoToDataUrl } from './store';
+import { DARK, brightnessOfUrl } from './light';
 import { t } from './i18n';
 import { Camera } from './Camera';
 import { Avatar } from './Avatar';
@@ -26,6 +27,7 @@ export function PersonForm({ lang, heading, initial, lockGender, anchor, onSave,
   const [photo, setPhoto] = useState(initial.photo);
   const [camera, setCamera] = useState(false);
   const [err, setErr] = useState('');
+  const [photoErr, setPhotoErr] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
   const selfieRef = useRef<HTMLInputElement>(null);
 
@@ -47,8 +49,13 @@ export function PersonForm({ lang, heading, initial, lockGender, anchor, onSave,
 
   const onFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0];
-    if (f) setPhoto(await photoToDataUrl(f));
     e.target.value = '';
+    if (!f) return;
+    const url = await photoToDataUrl(f);
+    // only bright photos are used, so faces show clearly on the tree
+    if ((await brightnessOfUrl(url)) < DARK) return setPhotoErr(t(lang, f.name && e.target === selfieRef.current ? 'photoDark' : 'photoDarkFile'));
+    setPhotoErr('');
+    setPhoto(url);
   };
 
   return (
@@ -81,6 +88,11 @@ export function PersonForm({ lang, heading, initial, lockGender, anchor, onSave,
             <input ref={selfieRef} type="file" accept="image/*" capture="user" hidden onChange={onFile} />
           </div>
         </div>
+        {photoErr && (
+          <p className="photo-err" role="alert">
+            {photoErr}
+          </p>
+        )}
         <label className="field">
           <span>{t(lang, 'name')}</span>
           <input autoFocus value={name} onChange={(e) => (setName(e.target.value), setErr(''))} />
@@ -131,6 +143,7 @@ export function PersonForm({ lang, heading, initial, lockGender, anchor, onSave,
           lang={lang}
           onPhoto={(d) => {
             setPhoto(d);
+            setPhotoErr('');
             setCamera(false);
           }}
           onClose={() => setCamera(false)}

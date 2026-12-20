@@ -6,6 +6,24 @@ import { CARD_H, CARD_W, LINK_Y } from './layout';
 import { isGhost } from './ghosts';
 
 export type TreeStyle = 'tree' | 'chart';
+export type Family = { id: string; parents: string[]; children: string[] };
+
+function familiesOf(layout: Layout): Family[] {
+  const fams = layout.units
+    .map((u) => ({
+      id: u.id,
+      y: u.y,
+      x: u.x,
+      parents: u.members.filter((m) => !isGhost(m)),
+      children: layout.links.filter((l) => l.unitId === u.id && !l.ghost && !isGhost(l.childId)).map((l) => l.childId),
+    }))
+    .filter((f) => f.parents.length && f.children.length)
+    .sort((a, b) => a.y - b.y || a.x - b.x);
+  if (fams.length) return fams.map(({ id, parents, children }) => ({ id, parents, children }));
+  // nobody has children yet: show the couples (or everyone) as one family
+  const all = layout.people.map((p) => p.id).filter((id) => !isGhost(id));
+  return all.length ? [{ id: 'all', parents: all, children: [] }] : [];
+}
 
 export type Branch = { d: string; w: number; ghost?: boolean };
 export type Blob = { cx: number; cy: number; r: number; fill: string };
@@ -21,10 +39,17 @@ export type Scene = {
   couples: { x1: number; x2: number; y: number; ghost?: boolean }[];
   /** tree mode */
   branches: Branch[];
+  boughs: Branch[];
+  crown?: { cx: number; cy: number; rx: number; ry: number };
+  crownBack: Blob[];
+  crownLight: Blob[];
+  glows: Blob[];
   trunk?: { d: string; roots: string[]; groundY: number };
   canopy: Blob[];
   leaves: Leaf[];
   flowers: { x: number; y: number; r: number }[];
+  /** each couple (or single parent) with their children, oldest generation first: one video scene each */
+  families: Family[];
   /** rows of people from first to last generation shown in the video */
   rows: { y: number; ids: string[] }[];
 };
@@ -63,22 +88,45 @@ export function buildScene(layout: Layout, style: TreeStyle): Scene {
       lines: layout.lines.map((l) => ({ pts: l.points.map(([x, y]) => [x, y + TITLE_H] as [number, number]), ghost: l.ghost })),
       couples: layout.couples.map((c) => ({ ...c, y: c.y + TITLE_H })),
       branches: [],
+      boughs: [],
+      crownBack: [],
+      crownLight: [],
+      glows: [],
       canopy: [],
       leaves: [],
       flowers: [],
       rows: rowsOf(people.filter((p) => !isGhost(p.id)), true),
+      families: familiesOf(layout),
     };
   }
 
   // ---------------- illustrated tree ----------------
-  const SIDE = 110;
-  const TOP = 190; // room for the title ribbon and sky
-  const GROUND = 330;
-  const width = Math.max(layout.width + SIDE * 2, 820);
-  const offX = (width - layout.width) / 2;
+  // One full, round crown is drawn around everybody, so a family of 2 looks
+  // like a complete tree and a family of 50 simply grows a bigger crown.
+  const W0 = layout.width;
   const H = layout.height;
-  const height = TOP + H + GROUND;
-  const flipTop = (y: number) => TOP + H - y - CARD_H; // ancestors go to the bottom
+  const PAD_X = 150;
+  const PAD_TOP = 120;
+  const PAD_BOTTOM = 120;
+  const crownW = Math.max(W0 + PAD_X * 2, 620);
+  const crownH = Math.max(H + PAD_TOP + PAD_BOTTOM, 480);
+  const trunkVisible = Math.round(Math.min(320, Math.max(190, crownH * 0.36)));
+  const GROUND_DEPTH = 190;
+  const width = Math.round(Math.max(crownW + 160, 860));
+  // room for the title ribbon and the people count, above the crown's outer bumps
+  let top = Math.round(160 + Math.min(150, Math.max(70, Math.min(crownW, crownH) * 0.17)) * 0.6);
+  let height = top + crownH + trunkVisible + GROUND_DEPTH;
+  const minH = Math.round(width * 1.08); // keep a pleasant portrait shape for sharing
+  if (height < minH) {
+    // small trees get a tall, portrait picture; very wide families keep only a little extra sky
+    const extra = Math.min(minH - height, 260);
+    top += extra;
+    height += extra;
+  }
+  const crown = { cx: width / 2, cy: top + crownH / 2, rx: crownW / 2, ry: crownH / 2 };
+  const offX = (width - W0) / 2;
+  const cardsTop = top + PAD_TOP + (crownH - PAD_TOP - PAD_BOTTOM - H) / 2;
+  const flipTop = (y: number) => cardsTop + H - y - CARD_H; // ancestors go to the bottom
 
   const people = layout.people.map((p) => ({ id: p.id, x: offX + p.x, y: flipTop(p.y) }));
   const pos = new Map(people.map((p) => [p.id, p]));
@@ -103,8 +151,8 @@ export function buildScene(layout: Layout, style: TreeStyle): Scene {
 
   // trunk rises from the ground and forks to every family that has no parents shown
   const forkX = width / 2;
-  const forkY = TOP + H + 10;
-  const groundY = height - GROUND + 170;
+  const forkY = cardsTop + H + 26;
+  const groundY = top + crownH + trunkVisible;
   const hasParent = new Set(layout.links.map((l) => l.childId));
   const rootUnits = layout.units.filter((u) => !u.members.some((m) => hasParent.has(m)));
   for (const u of rootUnits) {
@@ -114,7 +162,20 @@ export function buildScene(layout: Layout, style: TreeStyle): Scene {
     const rank = rankOf(u.y);
     branches.push({ d: `M${forkX},${forkY} C${forkX},${forkY - k} ${ux},${uy + k} ${ux},${uy}`, w: rank === 0 ? 26 : 16, ghost: u.members.every(isGhost) });
   }
-  const tw = Math.min(90, 46 + rootUnits.filter((u) => !u.members.every(isGhost)).length * 10);
+  // a few bare side boughs reaching into the crown, so a small family still has a branchy tree
+  const r0 = rng('crown:' + people.length + ':' + W0);
+  const boughs: Branch[] = [];
+  const nBoughs = 4 + Math.min(4, Math.floor(crownW / 400));
+  for (let i = 0; i < nBoughs; i++) {
+    const side = i % 2 ? 1 : -1;
+    const ex = forkX + side * crown.rx * (0.38 + r0() * 0.42);
+    const ey = crown.cy + crown.ry * (-0.6 + (Math.floor(i / 2) / Math.max(1, nBoughs / 2 - 1)) * 0.85) + (r0() - 0.5) * 30;
+    const sx = forkX + side * 6;
+    const sy = forkY - 10 - r0() * 30;
+    boughs.push({ d: `M${sx},${sy} C${sx + side * 20},${sy - 90} ${ex - side * 80},${ey + 50} ${ex},${ey}`, w: 6 + r0() * 6 });
+  }
+
+  const tw = Math.round(Math.min(120, Math.max(54, crownW * 0.075)));
   const trunk = {
     groundY,
     d: [
@@ -132,45 +193,77 @@ export function buildScene(layout: Layout, style: TreeStyle): Scene {
     ]),
   };
 
-  // leaves: soft blobs behind every person, small leaves and flowers around
+  // the crown: a dark back layer, a main layer and light highlights, all bumps around one ellipse
   const canopy: Blob[] = [];
+  const crownBack: Blob[] = [];
+  const crownLight: Blob[] = [];
+  const perim = Math.PI * (3 * (crown.rx + crown.ry) - Math.sqrt((3 * crown.rx + crown.ry) * (crown.rx + 3 * crown.ry)));
+  const base = Math.min(150, Math.max(70, Math.min(crown.rx, crown.ry) * 0.34));
+  const INNER = ['#5f9f47', '#6aaa50', '#66a44c', '#5a9a44'];
+  const nBumps = Math.max(14, Math.round(perim / (base * 1.15)));
+  for (let i = 0; i < nBumps; i++) {
+    const a = (i / nBumps) * Math.PI * 2 + r0() * 0.15;
+    const rr = base * (0.85 + r0() * 0.4);
+    const ex = crown.cx + Math.cos(a) * (crown.rx - rr * 0.55);
+    const ey = crown.cy + Math.sin(a) * (crown.ry - rr * 0.55);
+    crownBack.push({ cx: ex + 10, cy: ey + 14, r: rr * 1.04, fill: '#3b7334' });
+    canopy.push({ cx: ex, cy: ey, r: rr, fill: GREENS[i % GREENS.length] });
+    if (Math.sin(a) < 0.1 && Math.cos(a) < 0.6) crownLight.push({ cx: ex - rr * 0.22, cy: ey - rr * 0.25, r: rr * 0.55, fill: '#8cc266' });
+  }
+  // fill the middle
+  const cols = Math.max(1, Math.round(crownW / (base * 1.6)));
+  const rowsN = Math.max(1, Math.round(crownH / (base * 1.5)));
+  for (let i = 0; i < cols; i++)
+    for (let j = 0; j < rowsN; j++) {
+      const x = crown.cx - crown.rx * 0.7 + (cols === 1 ? crown.rx * 0.7 : (i / (cols - 1)) * crown.rx * 1.4);
+      const y = crown.cy - crown.ry * 0.62 + (rowsN === 1 ? crown.ry * 0.62 : (j / (rowsN - 1)) * crown.ry * 1.24);
+      const nx = (x - crown.cx) / crown.rx;
+      const ny = (y - crown.cy) / crown.ry;
+      if (nx * nx + ny * ny > 0.62) continue;
+      canopy.push({ cx: x + (r0() - 0.5) * 30, cy: y + (r0() - 0.5) * 30, r: base * (1.05 + r0() * 0.3), fill: INNER[(i + j) % INNER.length] });
+    }
+
+  // leaves along the edge, flowers inside, soft light patches behind each person
   const leaves: Leaf[] = [];
   const flowers: { x: number; y: number; r: number }[] = [];
-  for (const p of people) {
-    if (isGhost(p.id)) continue;
-    const r = rng(p.id);
-    const cx = p.x + CARD_W / 2;
-    const cy = p.y + 70;
-    for (let i = 0; i < 4; i++) {
-      canopy.push({
-        cx: cx + (r() - 0.5) * 120,
-        cy: cy + (r() - 0.5) * 90,
-        r: 70 + r() * 45,
-        fill: GREENS[Math.floor(r() * GREENS.length)],
-      });
-    }
-    for (let i = 0; i < 7; i++) {
-      const a = r() * Math.PI * 2;
-      const dist = 95 + r() * 55;
-      leaves.push({ x: cx + Math.cos(a) * dist, y: cy + Math.sin(a) * dist * 0.8, rot: r() * 360, s: 0.8 + r() * 0.8, fill: LEAF_GREENS[Math.floor(r() * LEAF_GREENS.length)] });
-    }
-    if (r() > 0.35) flowers.push({ x: cx + (r() - 0.5) * 210, y: cy + (r() - 0.5) * 150, r: 5 + r() * 4 });
+  const nLeaves = Math.round(perim / 34);
+  for (let i = 0; i < nLeaves; i++) {
+    const a = r0() * Math.PI * 2;
+    const d = 0.93 + r0() * 0.14;
+    leaves.push({ x: crown.cx + Math.cos(a) * crown.rx * d, y: crown.cy + Math.sin(a) * crown.ry * d, rot: r0() * 360, s: 0.9 + r0() * 0.9, fill: LEAF_GREENS[Math.floor(r0() * LEAF_GREENS.length)] });
   }
+  const nFlowers = Math.round((crownW * crownH) / 26000);
+  for (let i = 0; i < nFlowers; i++) {
+    const a = r0() * Math.PI * 2;
+    const d = Math.sqrt(r0()) * 0.9;
+    const x = crown.cx + Math.cos(a) * crown.rx * d;
+    const y = crown.cy + Math.sin(a) * crown.ry * d;
+    // keep flowers off the people
+    if (people.some((p) => x > p.x - 10 && x < p.x + CARD_W + 10 && y > p.y - 10 && y < p.y + CARD_H + 10)) continue;
+    flowers.push({ x, y, r: 5 + r0() * 4 });
+  }
+  const glows: Blob[] = people.filter((p) => !isGhost(p.id)).map((p) => ({ cx: p.x + CARD_W / 2, cy: p.y + 62, r: 82, fill: '#b5db93' }));
 
   return {
     style,
     width,
     height,
-    bodyTop: TOP,
+    bodyTop: top,
     people,
     lines: [],
-    couples: layout.couples.map((c) => ({ x1: c.x1 + offX, x2: c.x2 + offX, y: TOP + H - (c.y - LINK_Y) - CARD_H + LINK_Y, ghost: c.ghost })),
+    couples: layout.couples.map((c) => ({ x1: c.x1 + offX, x2: c.x2 + offX, y: flipTop(c.y - LINK_Y) + LINK_Y, ghost: c.ghost })),
     branches,
+    boughs,
     trunk,
+    crown,
+    crownBack,
     canopy,
+    crownLight,
+    glows,
     leaves,
     flowers,
     rows: rowsOf(people.filter((p) => !isGhost(p.id)), false),
+    families: familiesOf(layout),
   };
 }
 

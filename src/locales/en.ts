@@ -1,6 +1,6 @@
 const en = {
-  appName: 'Family Tree',
-  appSub: 'Your family, in one picture',
+  appName: 'Vamshavali',
+  appSub: 'Your family tree, beautifully drawn',
   startTitle: 'Grow your family tree',
   startBody: 'Add yourself first. Then tap your photo to add parents, spouse and children. The app works out every relation name for you.',
   addMyself: 'Add myself',
@@ -19,7 +19,7 @@ const en = {
   startOver: 'Start over',
   startOverConfirm: 'This clears the whole tree. Did you save a backup? Continue?',
   familyOf: "{name}'s family tree",
-  madeWith: 'Made with MK Family Tree',
+  madeWith: 'Made with Vamshavali',
   edit: 'Edit',
   showTree: "Show {name}'s tree",
   thisIsMe: 'This is me',
@@ -79,6 +79,16 @@ const en = {
   music: 'Music',
   generation: 'Generation {n}',
   added: '{name} added',
+  family: '{name}\'s family',
+  videoFor: 'Video of',
+  allFamilies: 'All families, one by one',
+  camTip1: 'Face a window or a bright light',
+  camTip2: 'Keep your face inside the circle',
+  camTip3: 'Hold the phone at eye level',
+  lightGood: 'Good light',
+  lightLow: 'Too dark. Move to a brighter place.',
+  photoDark: 'This photo is too dark. Please retake it in good light.',
+  photoDarkFile: 'This photo is too dark. Please choose a brighter photo.',
 };
 
 export default en;
