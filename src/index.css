@@ -536,3 +536,29 @@ input, select { font: inherit; color: inherit; }
 .fid-add select { min-width: 0; padding: 9px 8px; border-radius: 10px; border: 1px solid rgba(23, 61, 44, 0.25); background: #fff; font: inherit; font-size: 14px; }
 .fid-add button { grid-column: 1 / -1; justify-self: start; }
 .fid-names { font-style: normal; }
+
+/* ---------- super admin ---------- */
+.admin { max-width: 760px; margin: 0 auto; padding: 18px 14px 40px; min-height: 100vh; box-sizing: border-box; }
+.admin h1 { font-family: Cinzel, Georgia, serif; font-size: 20px; color: #173d2c; margin: 6px 0 14px; }
+.admin-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.admin-login { display: grid; gap: 12px; max-width: 360px; }
+.admin-login label { display: grid; gap: 6px; font-weight: 600; }
+.admin-login input, .admin-search { font: inherit; padding: 11px 12px; border-radius: 10px; border: 1.5px solid rgba(23, 61, 44, 0.25); background: #fff; }
+.admin-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px; }
+.admin-stats div { background: #f4f8f1; border-radius: 12px; padding: 10px; font-size: 13px; color: #3d5245; }
+.admin-stats b { display: block; font-size: 22px; color: #173d2c; }
+.admin-search { width: 100%; box-sizing: border-box; margin-bottom: 10px; }
+.admin-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.admin-list li { background: #fff; border: 1px solid rgba(23, 61, 44, 0.12); border-radius: 12px; padding: 10px 12px; display: grid; gap: 8px; }
+.admin-list li.blocked { background: #fff1f0; border-color: #e8a29b; }
+.admin-list li.moved { opacity: 0.7; }
+.admin-row-main { display: grid; gap: 2px; }
+.admin-row-main span { font-size: 13px; color: #5d6e63; }
+.admin-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.admin-actions .btn { padding: 7px 12px; font-size: 13px; }
+.admin-people { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; max-height: 60vh; overflow: auto; }
+.admin-people li { display: flex; align-items: center; gap: 10px; padding: 6px 4px; border-bottom: 1px solid rgba(23, 61, 44, 0.08); }
+.admin-people img, .admin-nophoto { width: 36px; height: 36px; border-radius: 50%; object-fit: cover; background: #e6efe2; flex: none; }
+.admin-people li > span:not(.admin-nophoto) { flex: 1; display: grid; }
+.admin-tree { position: relative; }
+.admin-people small { color: #6b7a70; font-size: 12px; }

@@ -6,7 +6,8 @@
 
 export function canEdit(p, o) {
   if (o.owner || !p) return true;
-  return p.id === o.self || (!!o.by && p.by === o.by);
+  if (!o.by) return false;
+  return p.by === o.by || (!!o.claims && o.claims[p.id] === o.by);
 }
 
 export function mergeTrees(base, inc, o) {

@@ -1,4 +1,4 @@
-import { StrictMode } from 'react';
+import { StrictMode, lazy, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
 import '@fontsource/catamaran/400.css';
 import '@fontsource/catamaran/600.css';
@@ -35,11 +35,21 @@ import { Splash } from './Logo';
 import { importFromOldAddress } from './moved';
 
 // bring a phone's tree over from the old website address first, then start the app
+// the super admin page (#/admin) loads on its own, only when opened
+const AdminPage = lazy(() => import('./AdminPage'));
 importFromOldAddress().finally(() =>
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
-      <App />
-      <Splash />
+      {location.hash.startsWith('#/admin') ? (
+        <Suspense fallback={null}>
+          <AdminPage />
+        </Suspense>
+      ) : (
+        <>
+          <App />
+          <Splash />
+        </>
+      )}
     </StrictMode>,
   ),
 );
