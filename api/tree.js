@@ -2,11 +2,11 @@
 // The same code runs on Netlify (netlify/functions/tree.mts); only the storage differs.
 // vercel.json sends /api/tree/<anything> here as ?vpath=<anything>.
 import { handle } from '../netlify/lib/share-core.mjs';
-import { redisStore, storeReady } from './_redis-store.mjs';
+import { redisStore, storeReady, storageNames } from './_redis-store.mjs';
 
 async function run(request) {
   if (!storeReady())
-    return new Response(JSON.stringify({ error: 'storage_not_connected' }), { status: 503, headers: { 'content-type': 'application/json' } });
+    return new Response(JSON.stringify({ error: 'storage_not_connected', seen: storageNames() }), { status: 503, headers: { 'content-type': 'application/json' } });
   const u = new URL(request.url);
   const sub = u.searchParams.get('vpath');
   u.searchParams.delete('vpath');

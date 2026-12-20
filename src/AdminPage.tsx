@@ -12,8 +12,8 @@ const API = './api/tree/admin/';
 const when = (t: number) => (t ? new Date(t).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : '');
 
 const ERR: Record<string, string> = {
-  admin_not_set: 'Admin key இன்னும் வைக்கல. Vercel → myvamshavali project → Settings → Environment Variables-ல VAMSHAVALI_ADMIN_KEY சேர்த்து, மறுபடி deploy பண்ணுங்க.',
-  storage_not_connected: 'Storage இன்னும் இணைக்கல. Vercel → myvamshavali project → Storage-ல இலவச Upstash Redis-ஐ இணைத்து, மறுபடி deploy பண்ணுங்க.',
+  admin_not_set: 'Admin key இன்னும் வைக்கல. Vercel → vamshavali project → Settings → Environment Variables-ல VAMSHAVALI_ADMIN_KEY சேர்த்து, மறுபடி deploy பண்ணுங்க.',
+  storage_not_connected: 'Storage இன்னும் இணைக்கல. Vercel → vamshavali project-ல Upstash Redis இணைச்சிருக்கணும் (Production-க்கும்), அப்புறம் Redeploy.',
   wrong_admin_key: 'Key தவறு. / Wrong key.',
   locked: 'பல தவறான முயற்சிகள். 15 நிமிடம் கழித்து முயற்சி செய்யுங்கள். / Too many wrong tries, wait 15 minutes.',
   offline: 'Internet கிடைக்கவில்லை. / No internet.',
@@ -41,7 +41,7 @@ export default function AdminPage() {
         throw new Error('offline');
       }
       const j = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(j.error || 'failed');
+      if (!r.ok) throw new Error((j.error || 'failed') + (Array.isArray(j.seen) ? '|' + j.seen.join(', ') : ''));
       return j;
     },
     [key],
@@ -57,8 +57,8 @@ export default function AdminPage() {
         sessionStorage.setItem(KEY, k);
         setKey(k);
       } catch (e) {
-        const m = (e as Error).message;
-        setErr(ERR[m] || m);
+        const [m, seen] = (e as Error).message.split('|');
+        setErr((ERR[m] || m) + (m === 'storage_not_connected' ? ' Settings-ல தெரியும் பெயர்கள்: ' + (seen || 'எதுவும் இல்லை') : ''));
         if (m === 'wrong_admin_key' || m === 'admin_not_set') {
           sessionStorage.removeItem(KEY);
           setKey('');

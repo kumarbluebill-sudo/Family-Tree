@@ -1,11 +1,36 @@
 // The same small store the website code uses on Netlify (get / setJSON / delete / list),
 // kept in a free Upstash Redis database that Vercel connects to the project.
-// Vercel's Upstash connection sets KV_REST_API_URL + KV_REST_API_TOKEN
-// (or UPSTASH_REDIS_REST_URL + UPSTASH_REDIS_REST_TOKEN).
+// Vercel's Upstash connection sets KV_REST_API_URL + KV_REST_API_TOKEN, or
+// UPSTASH_REDIS_REST_URL + UPSTASH_REDIS_REST_TOKEN, sometimes with a custom prefix
+// (MYDB_KV_REST_API_URL ...), or only REDIS_URL / KV_URL (rediss://default:<token>@<host>:6379).
+// We take whichever pair is there.
 
-const URL_ = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL || '';
-const TOKEN = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN || '';
+function findConnection(env) {
+  const keys = Object.keys(env);
+  for (const end of ['KV_REST_API_URL', 'REDIS_REST_URL']) {
+    for (const k of keys.filter((x) => x.endsWith(end) && env[x])) {
+      const prefix = k.slice(0, -end.length);
+      const tokenKey = prefix + end.replace(/URL$/, 'TOKEN');
+      if (env[tokenKey]) return { url: env[k].replace(/\/+$/, ''), token: env[tokenKey] };
+    }
+  }
+  // a redis:// or rediss:// address: Upstash serves the same database over https with the password as token
+  for (const k of keys.filter((x) => /(^|_)(REDIS|KV)_URL$/.test(x) && env[x])) {
+    try {
+      const u = new URL(env[k]);
+      if (/^rediss?:$/.test(u.protocol) && u.password && /upstash\.io$/.test(u.hostname)) return { url: 'https://' + u.hostname, token: decodeURIComponent(u.password) };
+    } catch {
+      /* not an address */
+    }
+  }
+  return null;
+}
+const conn = findConnection(process.env) || { url: '', token: '' };
+const URL_ = conn.url;
+const TOKEN = conn.token;
 export const storeReady = () => !!(URL_ && TOKEN);
+/** names (never values) of settings that look like storage settings, to help find a wrong name */
+export const storageNames = () => Object.keys(process.env).filter((k) => /REDIS|KV_|UPSTASH/.test(k)).sort();
 
 async function redis(cmd) {
   const r = await fetch(URL_, { method: 'POST', headers: { authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json' }, body: JSON.stringify(cmd) });
