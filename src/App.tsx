@@ -47,7 +47,7 @@ import {
 } from './cloud';
 
 type View = 'mine' | 'all';
-export type Layer = 'all' | 'back' | 'body' | 'front';
+export type Layer = 'all' | 'back' | 'body' | 'front' | 'tree' | 'gen';
 type FormState = { mode: 'edit'; id: string } | { mode: 'add'; anchor: string; rel: Relation; gender: Gender; anyGender?: boolean } | { mode: 'first' };
 
 const FONT_BY_LANG: Record<Lang, string> = {
@@ -335,7 +335,7 @@ export default function App() {
     return () => clearTimeout(h);
   }, [toast]);
 
-  const render = useCallback(async (pixelRatio: number, layer: Layer = 'all') => {
+  const render = useCallback(async (pixelRatio: number, layer: Layer = 'all', rowTops: number[] = []) => {
     const el = treeRef.current?.sheet();
     if (!el) throw new Error('no tree');
     // the empty "+" seats are for editing only, so they stay out of the picture.
@@ -346,9 +346,14 @@ export default function App() {
       back: ['sway', 'front', 'sheet-foot', 'flock', 'falling', 'brand-x'],
       body: ['back', 'front', 'sheet-head', 'sheet-foot', 'brand-x'],
       front: ['back', 'sway', 'sheet-head', 'falling', 'brand-x'],
+      // the tree alone, and one generation of people alone, for the video's opening
+      tree: ['back', 'front', 'sheet-head', 'sheet-foot', 'brand-x', 'person'],
+      gen: ['back', 'front', 'sheet-head', 'sheet-foot', 'brand-x', 'body'],
     };
-    const filter = (node: HTMLElement) => !has(node, 'ghost') && !skip[layer].some((c) => has(node, c));
-    const clear = layer === 'body' || layer === 'front';
+    const inRow = (node: HTMLElement) =>
+      layer !== 'gen' || !has(node, 'person') || rowTops.includes(Math.round(parseFloat(node.style.top)));
+    const filter = (node: HTMLElement) => !has(node, 'ghost') && !skip[layer].some((c) => has(node, c)) && inRow(node);
+    const clear = layer !== 'all' && layer !== 'back';
     el.classList.add('exporting');
     await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
     try {

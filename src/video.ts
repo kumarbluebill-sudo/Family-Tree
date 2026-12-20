@@ -6,12 +6,34 @@
 // on the spot with Web Audio, so it is free to use anywhere.
 import type { Family, Scene } from './scene';
 import { CARD_H, CARD_W } from './scene';
+import type { MusicStyle } from './music';
 import { playVamshavaliMusic } from './music';
 import { drawMark, drawWordmark, loadWordmarkFont } from './logo';
 import { AudioBufferSource, BufferTarget, CanvasSource, Mp4OutputFormat, Output, QUALITY_HIGH, QUALITY_MEDIUM, canEncodeAudio, canEncodeVideo } from 'mediabunny';
 
 export type VideoText = { title: string; subtitle: string; familyName: (f: Family) => string; madeWith: string };
-export type VideoLayers = { all: HTMLImageElement; back?: HTMLImageElement; body?: HTMLImageElement; front?: HTMLImageElement };
+export type VideoLayers = {
+  all: HTMLImageElement;
+  back?: HTMLImageElement;
+  body?: HTMLImageElement;
+  front?: HTMLImageElement;
+  /** the tree without people, and one picture per generation (people only), oldest first */
+  tree?: HTMLImageElement;
+  gens?: HTMLImageElement[];
+};
+
+/** generations as rows of people, oldest (lowest on the tree) first; each row lists the people's tops */
+export function generationRows(scene: Scene): number[][] {
+  const ys = scene.people.filter((p) => !p.id.startsWith('ghost:')).map((p) => p.y).sort((a, b) => b - a);
+  const rows: number[][] = [];
+  for (const y of ys) {
+    const row = rows[rows.length - 1];
+    if (row && Math.abs(row[0] - y) < 40) {
+      if (!row.includes(y)) row.push(y);
+    } else rows.push([y]);
+  }
+  return rows;
+}
 
 const W = 1080;
 const H = 1920;
@@ -49,7 +71,7 @@ export async function makeVideo(opts: {
   scene: Scene;
   text: VideoText;
   /** built-in tune, the person's own song (file bytes), or silence */
-  music: { kind: 'built' } | { kind: 'song'; data: ArrayBuffer } | { kind: 'none' };
+  music: { kind: 'built'; style: MusicStyle } | { kind: 'song'; data: ArrayBuffer } | { kind: 'none' };
   fontFamily: string;
   /** one family only, or every family in turn */
   only?: string;
@@ -64,7 +86,7 @@ export async function makeVideo(opts: {
   const SW = scene.width;
   const SH = scene.height;
   const pos = new Map(scene.people.map((p) => [p.id, p]));
-  const animated = scene.style === 'tree' && !!layers.back && !!layers.body && !!layers.front;
+  const animated = scene.style === 'tree' && !!layers.back && (!!layers.body || (!!layers.tree && !!layers.gens)) && !!layers.front;
 
   // camera keyframes
   const fitAll: Cam = { x: SW / 2, y: SH / 2, z: Math.min(W / SW, H / SH) * 0.98 };
@@ -80,16 +102,24 @@ export async function makeVideo(opts: {
     return { cam: { x: (x0 + x1) / 2, y: (y0 + y1) / 2 + 40 / z, z }, box: [x0, y0, x1, y1] };
   };
 
-  type Seg = { kind: 'intro' | 'title' | 'move' | 'hold' | 'end'; dur: number; from?: Cam; to?: Cam; caption?: string; box?: [number, number, number, number]; badge?: string };
+  type Seg = { kind: 'intro' | 'title' | 'grow' | 'gen' | 'move' | 'hold' | 'end'; row?: number; dur: number; from?: Cam; to?: Cam; caption?: string; box?: [number, number, number, number]; badge?: string };
   const families = only ? scene.families.filter((f) => f.id === only) : scene.families;
   const many = families.length > 1;
   const holdDur = !many ? 5.5 : families.length > 10 ? 1.7 : 2.4;
   const moveDur = families.length > 10 ? 1.1 : 1.4;
   const segs: Seg[] = [
     { kind: 'intro', dur: INTRO },
-    { kind: 'title', dur: 2.6 },
-    { kind: 'hold', dur: 2.4, from: fitAll, to: { ...fitAll, z: fitAll.z * 1.06 } },
+    { kind: 'title', dur: 3.2 },
   ];
+  // the tree opens: it grows from the ground, then each generation appears in turn, oldest first
+  const reveal = animated && !!layers.tree && !!layers.gens?.length && !only;
+  const rows = reveal ? generationRows(scene) : [];
+  if (reveal) {
+    const genDur = Math.max(0.9, Math.min(1.4, 6.5 / rows.length));
+    segs.push({ kind: 'grow', dur: 1.9, from: { ...fitAll, z: fitAll.z * 0.97 }, to: fitAll });
+    rows.forEach((_, r) => segs.push({ kind: 'gen', dur: genDur, row: r, from: fitAll, to: fitAll }));
+    segs.push({ kind: 'hold', dur: 1.6, from: fitAll, to: { ...fitAll, z: fitAll.z * 1.06 } });
+  } else segs.push({ kind: 'hold', dur: 2.4, from: fitAll, to: { ...fitAll, z: fitAll.z * 1.06 } });
   let prev: Cam = { ...fitAll, z: fitAll.z * 1.06 };
   families.forEach((f, i) => {
     const { cam, box } = frameOf(f);
@@ -146,7 +176,15 @@ export async function makeVideo(opts: {
     ctx.restore();
   };
 
-  const drawTree = (cam: Cam, t: number) => {
+  const popEase = (x: number) => {
+    const c = 1.5;
+    const u = Math.max(0, Math.min(1, x)) - 1;
+    return x <= 0 ? 0 : 1 + (c + 1) * u * u * u + c * u * u;
+  };
+  const genPeople = generationRows(scene).map((tops) =>
+    scene.people.filter((q) => !q.id.startsWith('ghost:') && tops.includes(q.y)).sort((a, b) => a.x - b.x),
+  );
+  const drawTree = (cam: Cam, t: number, open?: { grow: number; rows: number[] }) => {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     if (scene.style === 'tree') {
       // continue the sky above and the grass below when the whole tree is in view
@@ -208,7 +246,70 @@ export async function makeVideo(opts: {
     ctx.translate(pivot.x, pivot.y);
     ctx.rotate(ang);
     ctx.translate(-pivot.x, -pivot.y);
-    ctx.drawImage(layers.body!, 0, 0, SW, SH);
+    if (layers.tree && layers.gens) {
+      // the tree, grown up from the ground as far as `grow`
+      const grow = open ? open.grow : 1;
+      if (grow >= 1) ctx.drawImage(layers.tree, 0, 0, SW, SH);
+      else if (grow > 0) {
+        const top = groundY + 160 - (groundY + 160) * grow;
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(-50, top, SW + 100, SH - top + 50);
+        ctx.clip();
+        ctx.drawImage(layers.tree, 0, 0, SW, SH);
+        ctx.restore();
+      }
+      // each generation: every person opens out of a growing circle, left to right, with a gold ring
+      layers.gens.forEach((img, r) => {
+        const pr = open ? open.rows[r] ?? 0 : 1;
+        if (pr <= 0) return;
+        if (pr >= 1 && !open) {
+          ctx.drawImage(img, 0, 0, SW, SH);
+          return;
+        }
+        const people = genPeople[r] || [];
+        const n = Math.max(1, people.length);
+        ctx.save();
+        ctx.beginPath();
+        let any = false;
+        people.forEach((q, i) => {
+          const k = popEase((pr * (1 + n * 0.12) - i * 0.12) / 0.75);
+          if (k <= 0) return;
+          any = true;
+          const cx = q.x + CARD_W / 2;
+          const cy = q.y + CARD_H * 0.45;
+          const rr = Math.max(0.01, k) * (Math.hypot(CARD_W, CARD_H) * 0.62);
+          ctx.moveTo(cx + rr, cy);
+          ctx.arc(cx, cy, rr, 0, Math.PI * 2);
+        });
+        if (any) {
+          ctx.clip();
+          ctx.drawImage(img, 0, 0, SW, SH);
+        }
+        ctx.restore();
+        // the rings
+        people.forEach((q, i) => {
+          const k = (pr * (1 + n * 0.12) - i * 0.12) / 0.75;
+          if (k <= 0 || k >= 1.6) return;
+          const cx = q.x + CARD_W / 2;
+          const cy = q.y + CARD_H * 0.32;
+          const a = Math.max(0, 1 - k / 1.6);
+          ctx.strokeStyle = `rgba(255,206,90,${a})`;
+          ctx.lineWidth = 9;
+          ctx.beginPath();
+          ctx.arc(cx, cy, 40 + k * 70, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.fillStyle = `rgba(255,245,210,${0.5 * a})`;
+          for (let j = 0; j < 8; j++) {
+            const ang = (j / 8) * Math.PI * 2 + i;
+            const d = 50 + k * 110;
+            ctx.beginPath();
+            ctx.arc(cx + Math.cos(ang) * d, cy + Math.sin(ang) * d, 7 * a + 2, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        });
+      });
+    } else ctx.drawImage(layers.body!, 0, 0, SW, SH);
     ctx.restore();
     setCam(1.12);
     ctx.drawImage(layers.front!, 0, 0, SW, SH);
@@ -293,57 +394,43 @@ export async function makeVideo(opts: {
     ctx.globalAlpha = 1;
   };
 
-  const card = (a: number, big: string, small: string, t: number) => {
+  // the title and end card: the banyan with VAMSHAVALI, then the family's name.
+  // In the title the banyan glides up from where the logo opening left it.
+  const card = (a: number, big: string, small: string, t: number, still = false, move = false) => {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalAlpha = a;
-    ctx.fillStyle = bg;
+    const g = ctx.createRadialGradient(W / 2, H * 0.42, 0, W / 2, H * 0.45, H * 0.75);
+    g.addColorStop(0, '#fffaf0');
+    g.addColorStop(0.55, '#f6ecd6');
+    g.addColorStop(1, '#e8d6ae');
+    ctx.fillStyle = g;
     ctx.fillRect(0, 0, W, H);
-    // a sun rising behind a little tree
-    const rise = Math.min(1, t / 1.6);
-    const sunY = 700 - ease(rise) * 90;
-    const glow = ctx.createRadialGradient(W / 2, sunY, 20, W / 2, sunY, 260);
-    glow.addColorStop(0, 'rgba(255,226,150,0.55)');
-    glow.addColorStop(1, 'rgba(255,226,150,0)');
-    ctx.fillStyle = glow;
-    ctx.fillRect(0, 300, W, 700);
-    ctx.fillStyle = '#e0a526';
-    ctx.beginPath();
-    ctx.arc(W / 2, sunY, 70, 0, Math.PI * 2);
-    ctx.fill();
-    const sway = Math.sin(t * 1.6) * 0.03;
-    ctx.save();
-    ctx.translate(W / 2, 900);
-    ctx.rotate(sway);
-    ctx.fillStyle = '#6b4424';
-    ctx.beginPath();
-    ctx.moveTo(-26, 0);
-    ctx.quadraticCurveTo(-14, -80, -10, -150);
-    ctx.lineTo(10, -150);
-    ctx.quadraticCurveTo(14, -80, 26, 0);
-    ctx.fill();
-    for (const [dx, dy, r, c] of [
-      [0, -230, 110, '#3f7c36'],
-      [-95, -180, 80, '#4f8f3e'],
-      [95, -180, 80, '#4f8f3e'],
-      [-50, -270, 75, '#6aaa50'],
-      [55, -265, 70, '#6aaa50'],
-      [0, -200, 85, '#5f9f47'],
-    ] as [number, number, number, string][]) {
-      ctx.fillStyle = c;
+    const k = move ? ease(Math.min(1, t / 0.9)) : 1;
+    const lerp = (x: number, y: number) => x + (y - x) * k;
+    const sway = still ? 0 : Math.sin(t * 1.6) * 0.012;
+    drawMark(ctx, W / 2, lerp(H / 2 - 260, 560), lerp(940, 720), 1, sway);
+    drawWordmark(ctx, W / 2, lerp(H / 2 + 310, 1000), lerp(112, 70), 1);
+    const ta = still ? 1 : Math.min(1, Math.max(0, (t - (move ? 0.75 : 0)) / 0.6));
+    if (ta > 0) {
+      ctx.globalAlpha = a * ta;
+      const rise = (1 - ta) * 40;
+      ctx.fillStyle = '#173d2c';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'alphabetic';
+      ctx.font = `800 86px ${fontFamily}`;
+      const lines = wrapText(ctx, big, W - 160);
+      const y0 = 1250 + rise;
+      lines.forEach((l, i) => ctx.fillText(l, W / 2, y0 + i * 104));
+      const yl = y0 + (lines.length - 1) * 104 + 56;
+      ctx.fillStyle = '#e0b057';
+      ctx.fillRect(W / 2 - 150, yl, 300, 5);
       ctx.beginPath();
-      ctx.arc(dx, dy, r, 0, Math.PI * 2);
+      ctx.arc(W / 2, yl + 2.5, 10, 0, Math.PI * 2);
       ctx.fill();
+      ctx.font = `500 48px ${fontFamily}`;
+      ctx.fillStyle = '#6b5a3a';
+      ctx.fillText(small, W / 2, yl + 90);
     }
-    ctx.restore();
-    ctx.fillStyle = '#fff';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'alphabetic';
-    ctx.font = `800 92px ${fontFamily}`;
-    const lines = wrapText(ctx, big, W - 160);
-    lines.forEach((l, i) => ctx.fillText(l, W / 2, 1090 + i * 112));
-    ctx.font = `400 52px ${fontFamily}`;
-    ctx.fillStyle = '#d9e9de';
-    ctx.fillText(small, W / 2, 1090 + lines.length * 112 + 40);
     ctx.globalAlpha = 1;
   };
 
@@ -404,7 +491,7 @@ export async function makeVideo(opts: {
     g.addColorStop(1, '#e8d6ae');
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, W, H);
-    const zoom = 1 + sec * 0.01;
+    const zoom = 1;
     ctx.save();
     ctx.translate(W / 2, H / 2);
     ctx.scale(zoom, zoom);
@@ -413,11 +500,6 @@ export async function makeVideo(opts: {
     drawMark(ctx, W / 2, H / 2 - 260, 940, Math.min(1, sec / 2.4), sway);
     drawWordmark(ctx, W / 2, H / 2 + 310, 112, Math.min(1, (sec - 2.0) / 1.1), (sec - 3.0) / 0.8);
     ctx.restore();
-    const out = Math.max(0, (sec - 3.95) / 0.45);
-    if (out > 0) {
-      ctx.fillStyle = `rgba(23,50,59,${Math.min(1, out)})`;
-      ctx.fillRect(0, 0, W, H);
-    }
   };
 
   const frameAt = (tsec: number) => {
@@ -430,11 +512,24 @@ export async function makeVideo(opts: {
           return;
         }
         if (s.kind === 'title') {
-          card(Math.min(1, p * 3), text.title, text.subtitle, tsec - acc);
+          card(1, text.title, text.subtitle, tsec - acc, false, true);
           return;
         }
         const e = ease(p);
         const cam: Cam = { x: s.from!.x + (s.to!.x - s.from!.x) * e, y: s.from!.y + (s.to!.y - s.from!.y) * e, z: s.from!.z + (s.to!.z - s.from!.z) * e };
+        if (s.kind === 'grow' || s.kind === 'gen') {
+          const done = s.kind === 'gen' ? s.row! : -1;
+          drawTree(cam, tsec, { grow: s.kind === 'grow' ? ease(p) : 1, rows: rows.map((_, r) => (r < done ? 1 : r === done ? p : 0)) });
+          if (s.kind === 'grow' && p < 0.35) {
+            // the title card melts away into the sky
+            ctx.setTransform(1, 0, 0, 1, 0, 0);
+            ctx.globalAlpha = 1 - p / 0.35;
+            card(1, text.title, text.subtitle, 3.2, true);
+            ctx.globalAlpha = 1;
+          }
+          branding(Math.min(1, p * 2 + (s.kind === 'gen' ? 1 : 0)));
+          return;
+        }
         drawTree(cam, tsec);
         if (s.box) spotlight(cam, s.box, s.kind === 'move' ? Math.max(0, (p - 0.5) * 2) : 1);
         if (s.caption) caption(s.caption, s.kind === 'move' ? Math.min(1, Math.max(0, (p - 0.3) * 2)) : 1, s.badge);
@@ -442,10 +537,6 @@ export async function makeVideo(opts: {
         if (s.kind === 'end') {
           const a = Math.min(1, Math.max(0, (p - 0.35) * 2.5));
           card(a, text.title, text.madeWith, (tsec - acc) * 0.6);
-          ctx.globalAlpha = a;
-          drawMark(ctx, W / 2, H - 420, 300, 1, 0, false);
-          drawWordmark(ctx, W / 2, H - 230, 60, 1, -1, true);
-          ctx.globalAlpha = 1;
         }
         return;
       }
@@ -478,7 +569,7 @@ export async function makeVideo(opts: {
         g.gain.exponentialRampToValueAtTime(0.0001, total);
         src.connect(g).connect(octx.destination);
         src.start(0);
-      } else playVamshavaliMusic(octx, octx.destination, total, INTRO);
+      } else playVamshavaliMusic(octx, octx.destination, total, INTRO, music.style);
       audio = await octx.startRendering();
     }
     const output = new Output({ format: new Mp4OutputFormat({ fastStart: 'in-memory' }), target: new BufferTarget() });
@@ -533,7 +624,7 @@ export async function makeVideo(opts: {
         src.connect(g).connect(dest);
         src.start(t0);
         src.stop(t0 + total + 0.1);
-      } else playVamshavaliMusic(audioCtx, dest, total, INTRO);
+      } else playVamshavaliMusic(audioCtx, dest, total, INTRO, music.style);
       dest.stream.getAudioTracks().forEach((tr) => stream.addTrack(tr));
     } catch (e) {
       audioCtx?.close();

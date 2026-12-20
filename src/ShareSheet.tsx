@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import type { Lang } from './types';
 import { t } from './i18n';
 import type { Family, Scene } from './scene';
-import { makeVideo } from './video';
+import { generationRows, makeVideo } from './video';
+const MUSIC_KEY = { festive: 'musicFestive', emotional: 'musicEmotional', celebrate: 'musicCelebrate', melody: 'musicMelody' } as const;
+import { MUSIC_STYLES, type MusicStyle } from './music';
 import type { Layer } from './App';
 
 type Props = {
@@ -12,7 +14,7 @@ type Props = {
   scene: Scene;
   names: Record<string, string>;
   fontFamily: string;
-  render: (pixelRatio: number, layer?: Layer) => Promise<string>; // tree sheet as a PNG data URL
+  render: (pixelRatio: number, layer?: Layer, rowTops?: number[]) => Promise<string>; // tree sheet as a PNG data URL
   link: { url: string | null; editUrl?: string; canCreate: boolean; onCreate?: () => Promise<string>; onStop?: () => Promise<void> };
   onToast: (s: string) => void;
   onClose: () => void;
@@ -73,7 +75,7 @@ export function ShareSheet({ lang, title, fileBase, scene, names, fontFamily, re
   const [file, setFile] = useState<File | null>(null);
   const [video, setVideo] = useState<{ url: string; file: File } | null>(null);
   const [progress, setProgress] = useState<number | null>(null);
-  const [music, setMusic] = useState<'built' | 'song' | 'none'>('built');
+  const [music, setMusic] = useState<MusicStyle | 'song' | 'none'>('festive');
   const [song, setSong] = useState<File | null>(null);
   const songRef = useRef<HTMLInputElement>(null);
   const [err, setErr] = useState('');
@@ -122,7 +124,13 @@ export function ShareSheet({ lang, title, fileBase, scene, names, fontFamily, re
       const all = await loadImg(await render(scale));
       const layered = scene.style === 'tree';
       const layers = layered
-        ? { all, back: await loadImg(await render(scale, 'back')), body: await loadImg(await render(scale, 'body')), front: await loadImg(await render(scale, 'front')) }
+        ? {
+            all,
+            back: await loadImg(await render(scale, 'back')),
+            front: await loadImg(await render(scale, 'front')),
+            tree: await loadImg(await render(scale, 'tree')),
+            gens: await Promise.all(generationRows(scene).map(async (tops) => loadImg(await render(scale, 'gen', tops.map(Math.round))))),
+          }
         : { all };
       await document.fonts.ready;
       const fam = only ? scene.families.find((f) => f.id === only) : undefined;
@@ -131,7 +139,7 @@ export function ShareSheet({ lang, title, fileBase, scene, names, fontFamily, re
         layers,
         scale,
         scene,
-        music: music === 'song' && song ? { kind: 'song', data: await song.arrayBuffer() } : music === 'none' ? { kind: 'none' } : { kind: 'built' },
+        music: music === 'song' && song ? { kind: 'song', data: await song.arrayBuffer() } : music === 'none' || music === 'song' ? { kind: 'none' } : { kind: 'built', style: music },
         fontFamily,
         only: fam?.id,
         text: { title: fam ? familyName(fam) : title, subtitle: t(lang, 'people', { n: count }), familyName, madeWith: t(lang, 'madeWith') },
@@ -255,7 +263,7 @@ export function ShareSheet({ lang, title, fileBase, scene, names, fontFamily, re
                 {progress !== null ? t(lang, 'makingVideo', { n: progress }) : t(lang, 'makeVideo')}
               </button>
               <div className="music-pick" role="radiogroup" aria-label={t(lang, 'music')}>
-                {(['built', 'song', 'none'] as const).map((m) => (
+                {([...MUSIC_STYLES, 'song', 'none'] as const).map((m) => (
                   <button
                     key={m}
                     type="button"
@@ -268,7 +276,7 @@ export function ShareSheet({ lang, title, fileBase, scene, names, fontFamily, re
                       if (m === 'song' && !song) songRef.current?.click();
                     }}
                   >
-                    {t(lang, m === 'built' ? 'musicBuiltIn' : m === 'song' ? 'musicMine' : 'musicNone')}
+                    {m === 'song' ? t(lang, 'musicMine') : m === 'none' ? t(lang, 'musicNone') : t(lang, MUSIC_KEY[m])}
                   </button>
                 ))}
                 <input
@@ -282,7 +290,7 @@ export function ShareSheet({ lang, title, fileBase, scene, names, fontFamily, re
                     if (f) {
                       setSong(f);
                       setMusic('song');
-                    } else if (!song) setMusic('built');
+                    } else if (!song) setMusic('festive');
                   }}
                 />
               </div>
