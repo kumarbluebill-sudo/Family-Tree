@@ -180,18 +180,6 @@ function TreeBody({ scene }: { scene: Scene }) {
             <stop offset="1" stopColor={lo} />
           </radialGradient>
         ))}
-        {scene.crown && (
-          <clipPath id="crownclip">
-            {scene.crownBack.map((b, i) => (
-              <circle key={i} cx={b.cx} cy={b.cy} r={b.r} />
-            ))}
-          </clipPath>
-        )}
-        <linearGradient id="sweep" x1="0" y1="0" x2="1" y2="0">
-          <stop offset="0" stopColor="#fff8d8" stopOpacity="0" />
-          <stop offset="0.5" stopColor="#fff8d8" stopOpacity="0.32" />
-          <stop offset="1" stopColor="#fff8d8" stopOpacity="0" />
-        </linearGradient>
         {/* soft sunlit patches on top of the leaves */}
         <radialGradient id="cg2" cx="0.45" cy="0.42" r="0.55">
           <stop offset="0" stopColor="#c9ea9c" stopOpacity="0.95" />
@@ -203,13 +191,15 @@ function TreeBody({ scene }: { scene: Scene }) {
       {scene.haze.map((b, i) => (
         <circle key={'hz' + i} cx={b.cx} cy={b.cy} r={b.r} fill="#9cc98a" opacity={0.55} />
       ))}
-      {/* aerial roots (vizhuthu) hang from the crown; the thick ones reach the grass */}
-      {scene.props.map((r, i) => (
-        <g key={'pr' + i} className={r.pillar ? undefined : 'root-sway'} style={r.pillar ? undefined : { transformOrigin: `${r.x}px ${r.y0}px`, animationDelay: `${-(i % 6) * 0.8}s`, animationDuration: `${4.5 + (i % 4) * 0.9}s` }}>
-          <path d={r.d} fill="none" stroke={r.pillar ? '#5f3b1e' : '#7a5030'} strokeWidth={r.w} strokeLinecap="round" opacity={r.pillar ? 1 : 0.85} />
-          {r.pillar && <path d={r.d} fill="none" stroke="#9a6a3c" strokeWidth={r.w * 0.3} strokeLinecap="round" opacity={0.6} transform={`translate(${-r.w * 0.2},0)`} />}
-        </g>
-      ))}
+      {/* pillar roots (the thick aerial roots that reached the grass) stand still */}
+      {scene.props
+        .filter((r) => r.pillar)
+        .map((r, i) => (
+          <g key={'pr' + i}>
+            <path d={r.d} fill="none" stroke="#5f3b1e" strokeWidth={r.w} strokeLinecap="round" />
+            <path d={r.d} fill="none" stroke="#9a6a3c" strokeWidth={r.w * 0.3} strokeLinecap="round" opacity={0.6} transform={`translate(${-r.w * 0.2},0)`} />
+          </g>
+        ))}
       {trunk && <path d={trunk.d} fill="url(#bark)" />}
       {trunk?.grooves?.map((d, i) => <path key={'gv' + i} d={d} fill="none" stroke="#3e2512" strokeWidth={4} strokeLinecap="round" opacity={0.32} />)}
       {/* the big limbs spreading under the crown */}
@@ -221,7 +211,7 @@ function TreeBody({ scene }: { scene: Scene }) {
       ))}
       {/* the banyan crown: dark silhouette, middle shade, sunlit tops */}
       {scene.crown && (
-        <g className="crown" style={{ transformOrigin: `${scene.crown.cx}px ${scene.crown.cy + scene.crown.ry}px` }}>
+        <g>
           {scene.crownBack.map((b, i) => (
             <circle key={'cs' + i} cx={b.cx + 6} cy={b.cy + 14} r={b.r} fill="#1d4a2a" opacity={0.35} />
           ))}
@@ -231,24 +221,9 @@ function TreeBody({ scene }: { scene: Scene }) {
           {scene.canopy.map((b, i) => (
             <circle key={'cm' + i} cx={b.cx} cy={b.cy} r={b.r} fill={b.fill} />
           ))}
-          <g className="crown-lit">
-            {scene.crownLight.map((b, i) => (
-              <circle key={'cl' + i} className={i % 3 === 0 ? 'shimmer' : undefined} style={i % 3 === 0 ? { animationDelay: `${-(i % 7) * 0.9}s` } : undefined} cx={b.cx} cy={b.cy} r={b.r * 1.25} fill="url(#cg2)" />
-            ))}
-          </g>
-          {/* sunlight slowly drifting across the leaves */}
-          <g clipPath="url(#crownclip)">
-            <rect
-              className="sweep"
-              x={scene.crown.cx - scene.crown.rx * 1.6}
-              y={scene.crown.cy - scene.crown.ry * 1.4}
-              width={scene.crown.rx * 0.9}
-              height={scene.crown.ry * 2.8}
-              fill="url(#sweep)"
-              transform={`rotate(18 ${scene.crown.cx} ${scene.crown.cy})`}
-              style={{ ['--sweep' as string]: `${scene.crown.rx * 3.2}px` }}
-            />
-          </g>
+          {scene.crownLight.map((b, i) => (
+            <circle key={'cl' + i} cx={b.cx} cy={b.cy} r={b.r * 1.25} fill="url(#cg2)" />
+          ))}
         </g>
       )}
       {scene.branches.map((b, i) =>
@@ -282,8 +257,6 @@ function TreeBody({ scene }: { scene: Scene }) {
           <g key={'cp' + i}>
             <path d={`M${c.x1},${c.y} Q${mx},${c.y + 10} ${c.x2},${c.y}`} fill="none" stroke="#5b391d" strokeWidth={6} strokeLinecap="round" />
             <path
-              className="heart"
-              style={{ transformOrigin: `${mx}px ${c.y}px` }}
               d={`M${mx},${c.y + 8} c-9,-7 -13,-13 -7,-18 c4,-3 7,0 7,3 c0,-3 3,-6 7,-3 c6,5 2,11 -7,18Z`}
               fill="#c8385c"
               stroke="#fff6e8"
@@ -294,7 +267,7 @@ function TreeBody({ scene }: { scene: Scene }) {
       })}
       {scene.leaves.map((l, i) => (
         <g key={'l' + i} transform={`translate(${l.x},${l.y}) rotate(${l.rot}) scale(${l.s})`}>
-          <path className={i % 4 === 0 ? 'flutter' : undefined} style={i % 4 === 0 ? { animationDelay: `${-(i % 7) * 0.6}s` } : undefined} d={LEAF} fill={l.fill} />
+          <path d={LEAF} fill={l.fill} />
         </g>
       ))}
       {scene.flowers.map((f, i) => (
@@ -304,6 +277,42 @@ function TreeBody({ scene }: { scene: Scene }) {
         </g>
       ))}
     </svg>
+  );
+}
+
+/**
+ * The thin aerial roots on their own layer. The whole layer leans a little in the wind
+ * (one transform, done by the graphics chip) instead of every root moving on its own,
+ * which phones could not redraw fast enough.
+ */
+function TreeRoots({ scene }: { scene: Scene }) {
+  const { width: W, height: H, crown } = scene;
+  const roots = scene.props.filter((r) => !r.pillar);
+  if (!crown || !roots.length) return null;
+  const top = crown.cy + crown.ry - 40;
+  return (
+    <div className="roots-wind body" style={{ width: W, height: H, transformOrigin: `${crown.cx}px ${top}px` }} aria-hidden="true">
+      <svg className="art body" width={W} height={H}>
+        {roots.map((r, i) => (
+          <path key={i} d={r.d} fill="none" stroke="#7a5030" strokeWidth={r.w} strokeLinecap="round" opacity={0.85} />
+        ))}
+      </svg>
+    </div>
+  );
+}
+
+/** A soft band of sunlight that drifts across the crown now and then (only on screen, never in pictures). */
+function SunSweep({ scene }: { scene: Scene }) {
+  const c = scene.crown;
+  if (!c) return null;
+  return (
+    <div
+      className="sun-sweep"
+      aria-hidden="true"
+      style={{ left: c.cx - c.rx, top: c.cy - c.ry, width: c.rx * 2, height: c.ry * 2, ['--sweep' as string]: `${c.rx * 2.6}px` }}
+    >
+      <i />
+    </div>
   );
 }
 
@@ -348,7 +357,7 @@ function TreeFront({ scene }: { scene: Scene }) {
         ))}
       {/* little flowers of many colours in the grass */}
       {scene.meadow.map((f, i) => (
-        <g key={'md' + i} className={i % 3 ? 'grass' : 'grass g2'} style={{ transformOrigin: `${f.x}px ${f.y + 14}px` }}>
+        <g key={'md' + i}>
           <path d={`M${f.x},${f.y + 14} q2,-8 0,-14`} stroke="#3f7431" strokeWidth={2} fill="none" />
           {[0, 72, 144, 216, 288].map((a) => (
             <circle key={a} cx={f.x + Math.cos((a * Math.PI) / 180) * f.r * 0.75} cy={f.y + Math.sin((a * Math.PI) / 180) * f.r * 0.75} r={f.r * 0.62} fill={f.c} />
@@ -536,7 +545,9 @@ export const TreeView = forwardRef<TreeHandle, Props>(function TreeView({ data, 
             <p>{t(lang, 'people', { n: scene.people.filter((p) => !isGhost(p.id)).length })}</p>
           </header>
           <div className={isTree ? 'sway' : 'flat'} style={isTree && scene.trunk ? { transformOrigin: `${scene.width / 2}px ${scene.trunk.groundY}px` } : undefined}>
+          {isTree && <TreeRoots scene={scene} />}
           {isTree && <TreeBody scene={scene} />}
+          {isTree && <SunSweep scene={scene} />}
           {scene.people.map(({ id, x, y }) => {
             const p = data.people[id];
             if (!p) return null;

@@ -374,15 +374,19 @@ input, select { font: inherit; color: inherit; }
   .sheet.tree .fall { animation-name: fall; animation-timing-function: linear; animation-iteration-count: infinite; }
   .sheet.tree .spin { transform-box: fill-box; transform-origin: 50% 50%; animation: spin 3s linear infinite; }
   /* banyan: aerial roots swing a little, the crown breathes, sunlit leaves shimmer, light drifts across */
-  .sheet.tree .root-sway { animation: rootsway 5s ease-in-out infinite alternate; }
-  .sheet.tree .crown { transform-box: view-box; animation: crownbreathe 7s ease-in-out infinite alternate; }
-  .sheet.tree .shimmer { animation: shimmer 3.4s ease-in-out infinite alternate; }
-  .sheet.tree .sweep { animation: sweep 11s cubic-bezier(.45, 0, .55, 1) infinite; }
+  .sheet.tree .roots-wind { animation: rootwind 5.5s ease-in-out infinite alternate; }
+  .sheet.tree .sun-sweep i { animation: sweep 11s cubic-bezier(.45, 0, .55, 1) infinite; }
 }
-@keyframes rootsway { from { transform: rotate(-1.4deg); } to { transform: rotate(1.4deg); } }
-@keyframes crownbreathe { from { transform: translateY(0) scale(1); } to { transform: translateY(-3px) scale(1.004); } }
-@keyframes shimmer { from { opacity: 0.55; } to { opacity: 1; } }
-@keyframes sweep { 0% { transform: translateX(0); opacity: 0; } 15% { opacity: 1; } 70% { opacity: 1; } 85%, 100% { transform: translateX(var(--sweep)); opacity: 0; } }
+@keyframes rootwind { from { transform: skewX(-1.6deg); } to { transform: skewX(1.6deg); } }
+.sheet .roots-wind { position: absolute; left: 0; top: 0; pointer-events: none; will-change: transform; }
+.sheet .sun-sweep { position: absolute; overflow: hidden; border-radius: 50% 50% 46% 46% / 62% 62% 38% 38%; pointer-events: none; }
+.sheet .sun-sweep i {
+  position: absolute; top: -10%; left: -40%; width: 34%; height: 120%; display: block; opacity: 0; will-change: transform, opacity;
+  background: linear-gradient(90deg, rgba(255, 248, 216, 0), rgba(255, 248, 216, 0.28), rgba(255, 248, 216, 0));
+  transform-origin: 50% 50%;
+}
+.sheet.exporting .sun-sweep { display: none; }
+@keyframes sweep { 0% { transform: translateX(0) rotate(16deg); opacity: 0; } 15% { opacity: 1; } 70% { opacity: 1; } 85%, 100% { transform: translateX(var(--sweep)) rotate(16deg); opacity: 0; } }
 .sheet .falling .fall { opacity: 0; }
 @media (prefers-reduced-motion: reduce) { .sheet .falling { display: none; } }
 /* a still frame for the downloaded picture */
