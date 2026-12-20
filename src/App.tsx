@@ -315,7 +315,7 @@ export default function App() {
 
   const scene = useMemo(() => (layout ? buildScene(layout, style) : null), [layout, style]);
 
-  // when the view switches, show the whole tree (desktop) or the centre person (phone)
+  // when the view switches, show the whole tree on every screen size
   const lastKey = useRef('');
   useEffect(() => {
     if (!layout || !scene) return;
@@ -323,8 +323,8 @@ export default function App() {
       lastKey.current = layout.key;
       firstFit.current = false;
       requestAnimationFrame(() => {
-        if (window.innerWidth < 760 && layout.people.length > 6 && focus) treeRef.current?.centerOn(focus);
-        else treeRef.current?.fit();
+        // always open on the whole tree, fitted to the screen
+        treeRef.current?.fit();
       });
     }
   }, [layout, scene, focus]);
