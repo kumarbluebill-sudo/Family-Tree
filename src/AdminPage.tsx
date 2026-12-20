@@ -1,5 +1,5 @@
 // Super admin: only for the owner of Vamshavali. The website checks the key against the secret the
-// owner set in Netlify (VAMSHAVALI_ADMIN_KEY); the key is kept only in this browser tab.
+// owner set in the hosting settings (VAMSHAVALI_ADMIN_KEY, on Vercel or Netlify); the key is kept only in this browser tab.
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { FamilyData } from './types';
 import { showCode } from './cloud';
@@ -12,7 +12,8 @@ const API = './api/tree/admin/';
 const when = (t: number) => (t ? new Date(t).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : '');
 
 const ERR: Record<string, string> = {
-  admin_not_set: 'Admin key இன்னும் Netlify-ல வைக்கல. Netlify → vamshavali project → Project configuration → Environment variables-ல VAMSHAVALI_ADMIN_KEY சேர்த்து, மறுபடி deploy பண்ணுங்க.',
+  admin_not_set: 'Admin key இன்னும் வைக்கல. Vercel → myvamshavali project → Settings → Environment Variables-ல VAMSHAVALI_ADMIN_KEY சேர்த்து, மறுபடி deploy பண்ணுங்க.',
+  storage_not_connected: 'Storage இன்னும் இணைக்கல. Vercel → myvamshavali project → Storage-ல இலவச Upstash Redis-ஐ இணைத்து, மறுபடி deploy பண்ணுங்க.',
   wrong_admin_key: 'Key தவறு. / Wrong key.',
   locked: 'பல தவறான முயற்சிகள். 15 நிமிடம் கழித்து முயற்சி செய்யுங்கள். / Too many wrong tries, wait 15 minutes.',
   offline: 'Internet கிடைக்கவில்லை. / No internet.',

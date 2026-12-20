@@ -7,7 +7,7 @@
 
 import { mergeTrees } from './merge.mjs';
 
-const MAX_BYTES = 5_500_000; // Netlify functions accept about 6 MB per request
+const MAX_BYTES = 4_400_000; // Vercel functions accept about 4.5 MB per request (Netlify about 6 MB)
 const ID_RE = /^[a-z0-9]{12}$/;
 
 const json = (status, body, extra = {}) =>

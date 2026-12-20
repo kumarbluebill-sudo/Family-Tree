@@ -1,0 +1,10 @@
+{
+  "framework": "vite",
+  "buildCommand": "npm run build",
+  "outputDirectory": "dist",
+  "rewrites": [{ "source": "/api/tree/:path*", "destination": "/api/tree?vpath=:path*" }],
+  "headers": [
+    { "source": "/sw.js", "headers": [{ "key": "Cache-Control", "value": "no-cache" }] },
+    { "source": "/intro.mp3", "headers": [{ "key": "Cache-Control", "value": "public, max-age=604800" }] }
+  ]
+}
