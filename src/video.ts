@@ -6,7 +6,7 @@
 // on the spot with Web Audio, so it is free to use anywhere.
 import type { Family, Scene } from './scene';
 import { CARD_H, CARD_W } from './scene';
-import { TEAL, drawMark, drawWordmark, loadWordmarkFont } from './logo';
+import { drawMark, drawWordmark, loadWordmarkFont } from './logo';
 import { AudioBufferSource, BufferTarget, CanvasSource, Mp4OutputFormat, Output, QUALITY_HIGH, QUALITY_MEDIUM, canEncodeAudio, canEncodeVideo } from 'mediabunny';
 
 export type VideoText = { title: string; subtitle: string; familyName: (f: Family) => string; madeWith: string };
@@ -129,7 +129,7 @@ export async function makeVideo(opts: {
   const holdDur = !many ? 5.5 : families.length > 10 ? 1.7 : 2.4;
   const moveDur = families.length > 10 ? 1.1 : 1.4;
   const segs: Seg[] = [
-    { kind: 'intro', dur: 3.4 },
+    { kind: 'intro', dur: 4.4 },
     { kind: 'title', dur: 2.6 },
     { kind: 'hold', dur: 2.4, from: fitAll, to: { ...fitAll, z: fitAll.z * 1.06 } },
   ];
@@ -392,20 +392,22 @@ export async function makeVideo(opts: {
 
   // the Vamshavali logo opening: ring, tree, family, then the name with a light sweep
   const intro = (sec: number) => {
-    const g = ctx.createRadialGradient(W / 2, H * 0.4, 0, W / 2, H * 0.45, H * 0.75);
-    g.addColorStop(0, TEAL[0]);
-    g.addColorStop(1, TEAL[1]);
+    const g = ctx.createRadialGradient(W / 2, H * 0.42, 0, W / 2, H * 0.45, H * 0.75);
+    g.addColorStop(0, '#fffaf0');
+    g.addColorStop(0.55, '#f6ecd6');
+    g.addColorStop(1, '#e8d6ae');
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, W, H);
-    const zoom = 1 + sec * 0.012;
+    const zoom = 1 + sec * 0.01;
     ctx.save();
     ctx.translate(W / 2, H / 2);
     ctx.scale(zoom, zoom);
     ctx.translate(-W / 2, -H / 2);
-    drawMark(ctx, W / 2, H / 2 - 230, 430, Math.min(1, sec / 1.5));
-    drawWordmark(ctx, W / 2, H / 2 + 160, 94, Math.min(1, (sec - 1.0) / 1.1), (sec - 2.0) / 0.75);
+    const sway = Math.sin(sec * 1.6) * 0.012 * Math.min(1, Math.max(0, sec - 1.8));
+    drawMark(ctx, W / 2, H / 2 - 260, 940, Math.min(1, sec / 2.4), sway);
+    drawWordmark(ctx, W / 2, H / 2 + 310, 112, Math.min(1, (sec - 2.0) / 1.1), (sec - 3.0) / 0.8);
     ctx.restore();
-    const out = Math.max(0, (sec - 2.95) / 0.45);
+    const out = Math.max(0, (sec - 3.95) / 0.45);
     if (out > 0) {
       ctx.fillStyle = `rgba(23,50,59,${Math.min(1, out)})`;
       ctx.fillRect(0, 0, W, H);
@@ -434,8 +436,8 @@ export async function makeVideo(opts: {
           const a = Math.min(1, Math.max(0, (p - 0.35) * 2.5));
           card(a, text.title, text.madeWith, (tsec - acc) * 0.6);
           ctx.globalAlpha = a;
-          drawMark(ctx, W / 2, H - 400, 150, 1);
-          drawWordmark(ctx, W / 2, H - 250, 60, 1);
+          drawMark(ctx, W / 2, H - 420, 300, 1, 0, false);
+          drawWordmark(ctx, W / 2, H - 230, 60, 1, -1, true);
           ctx.globalAlpha = 1;
         }
         return;

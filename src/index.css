@@ -444,15 +444,15 @@ input, select { font: inherit; color: inherit; }
 /* ---------- logo and opening animation ---------- */
 .splash {
   position: fixed; inset: 0; z-index: 100;
-  background: radial-gradient(ellipse at 50% 38%, #21505c 0%, #10262d 70%);
+  background: radial-gradient(ellipse at 50% 40%, #fffaf0 0%, #f6ecd6 55%, #ecdcb8 100%);
   transition: opacity 0.45s ease, transform 0.45s ease;
 }
 .splash canvas { width: 100%; height: 100%; display: block; cursor: pointer; }
 .splash.out { opacity: 0; transform: scale(1.04); pointer-events: none; }
 .wordmark {
   display: block; font-family: Cinzel, Georgia, serif; font-weight: 700; font-size: 19px; letter-spacing: 0.16em;
-  line-height: 1; color: #b9832c;
-  background: linear-gradient(180deg, #d9a646 0%, #b9832c 55%, #8f5f1b 100%);
+  line-height: 1; color: #1f4d33;
+  background: linear-gradient(180deg, #2c6b45 0%, #173d2c 100%);
   -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent;
 }
-.logo-mark { flex: none; filter: drop-shadow(0 2px 4px rgba(16, 38, 45, 0.25)); }
+.logo-mark { flex: none; display: block; }
